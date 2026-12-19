@@ -32,3 +32,12 @@ def code_prompt(task):
 
 def self_improve_prompt(goal):
     return SELF_IMPROVE + goal
+
+def chat_system():
+    """System prompt for interactive chat (rules + memory, no single task)."""
+    return (CODE_SYSTEM + memory_text()
+            + f"\nAvailable skills (read via harness_read before using): "
+              f"{skills_index()}\n\n"
+              "You are in an interactive conversation. Act on the user's latest "
+              "message directly — use tools as needed, keep going until done, "
+              "then reply with your findings or the result.")
