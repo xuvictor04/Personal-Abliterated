@@ -41,6 +41,7 @@ class Agent:
 
             msg = self.llm.chat(messages, TOOLS)
             if not msg.tool_calls:
+                messages.append({"role": "assistant", "content": msg.content})
                 return msg.content
             messages.append({
                 "role": "assistant", "content": msg.content,
@@ -58,7 +59,8 @@ class Agent:
 
     def run_conversation(self, messages):
         """Like run(), but keeps shared conversation history across turns."""
-        messages.insert(0, {"role": "system", "content": self.system})
+        if not any(m["role"] == "system" for m in messages):
+            messages.insert(0, {"role": "system", "content": self.system})
         for _ in range(self.max_steps):
             msg = self.llm.chat(messages, TOOLS)
             if not msg.tool_calls:
