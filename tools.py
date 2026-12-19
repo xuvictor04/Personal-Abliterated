@@ -108,10 +108,18 @@ def harness_test():
     return _clip(f"exit={r.returncode}\n{r.stdout}\n{r.stderr}")
 
 @tool("memorize", "Persist a durable lesson/insight to harness memory. It is "
-      "injected into your system prompt in every future session.",
+      "injected into your system prompt in every future session. "
+      "Use sparingly to avoid memory exhaustion.",
       {"note": {"type": "string"}}, ["note"])
 def memorize(note):
-    with _harness_resolve("memory.md").open("a") as f:
+    memory_path = _harness_resolve("memory.md")
+    lines = memory_path.read_text().splitlines(keepends=True) if memory_path.exists() else []
+    # Keep only last 100 lines to prevent memory exhaustion
+    if len(lines) >= 100:
+        lines = lines[-99:]
+    with memory_path.open("w") as f:
+        for line in lines:
+            f.write(line)
         f.write(f"- {note}\n")
     return "memorized"
 

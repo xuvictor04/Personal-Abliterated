@@ -11,4 +11,4 @@ repo:
 harness:
   dir: /root/harness
 
-max_steps: 40
+max_steps: 120

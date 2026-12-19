@@ -36,3 +36,16 @@ def test_memorize(tmp_path):
     setup_context(tmp_path)
     tools.memorize("lesson-1")
     assert "lesson-1" in tools.memory_text()
+
+def test_memorize_limit(tmp_path):
+    setup_context(tmp_path)
+    # Write 120 lines to memory
+    mem_path = tools._harness_resolve("memory.md")
+    mem_path.write_text("\n".join(f"- line-{i}" for i in range(120)) + "\n")
+    # Add a new line
+    tools.memorize("new-lesson")
+    # Should only keep last 100 lines
+    lines = mem_path.read_text().splitlines()
+    assert len(lines) == 100
+    assert "line-20" not in "\n".join(lines)  # First 20 lines should be removed
+    assert "new-lesson" in "\n".join(lines)
