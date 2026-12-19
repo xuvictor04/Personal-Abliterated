@@ -4,7 +4,7 @@ from openai import OpenAI
 class LLM:
     def __init__(self, cfg):
         self.client = OpenAI(base_url=cfg["base_url"],
-                             api_key=cfg.get("api_key", "dummy"))
+                             api_key=cfg.get("api_key", "dummy"), timeout=120)
         self.model = cfg["model"]
         self.temperature = cfg.get("temperature", 0.4)
         self.max_tokens = cfg.get("max_tokens", 8192)
