@@ -5,7 +5,7 @@ An autonomous code-editing/review agent running on an abliterated Qwen model (se
 ## Quick start (the whole setup)
 
 \`\`\`bash
-curl -fsSL RAW_INSTALL_URL | bash
+curl -fsSL https://raw.githubusercontent.com/xuvictor04/Personal-Abliterated/main/install.sh | bash
 \`\`\`
 
 ## What you get
