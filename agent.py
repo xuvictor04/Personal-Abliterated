@@ -52,9 +52,9 @@ class Agent:
                 return msg.content
             sigs = [(tc.function.name, tc.function.arguments)
                     for tc in msg.tool_calls]
-            # loop guard: identical call 3 times in a row gets a nudge
-            if (sigs and len(last_calls) >= 2
-                    and sigs == last_calls[-1] == last_calls[-2]):
+            # loop guard: any single call repeated 4+ times this turn
+            repeat = any(last_calls.count(s) >= 3 for s in sigs)
+            if repeat:
                 self._append_assistant(messages, msg)
                 for tc in msg.tool_calls:
                     messages.append({
