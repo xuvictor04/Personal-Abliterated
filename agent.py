@@ -86,5 +86,21 @@ class Agent:
         the newest user message is always IN the list when the model runs."""
         if not any(m["role"] == "system" for m in messages):
             messages.insert(0, {"role": "system", "content": self.system})
+        # re-anchor on the latest user question before answering
+        last_q = next((m["content"] for m in reversed(messages)
+                       if m["role"] == "user"), "")
         answer = self._loop(messages)
+        if answer and last_q and not any(
+                m.get("content", "").startswith("I'll help you with your request")
+                for m in messages[-2:]):
+            reminder = {"role": "user", "content":
+                       f"(reminder) The user's question was:
+{last_q[:500]}
+"
+                       f"Answer THAT question directly and completely, using the "
+                       f"evidence above. Never substitute a survey for an answer."}
+            final = self.llm.chat(messages + [reminder])
+            messages.append({"role": "assistant",
+                             "content": final.choices[0].message.content or ""})
+            return final.choices[0].message.content
         return answer or "(no reply)"
