@@ -1,0 +1,14 @@
+llm:
+  base_url: http://localhost:8000/v1
+  api_key: dummy
+  model: coder
+  temperature: 0.4
+  max_tokens: 8192
+
+repo:
+  workdir: /root/code/myrepo
+
+harness:
+  dir: /root/harness
+
+max_steps: 40
