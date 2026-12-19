@@ -15,11 +15,14 @@ class StubLLM:
         self.requests.append([dict(m) for m in messages])
         if self.script:
             return self.script.pop(0)
-        return types.SimpleNamespace(content="done", tool_calls=None)
+        return types.SimpleNamespace(
+            choices=[types.SimpleNamespace(
+                message=types.SimpleNamespace(content="done",
+                                              tool_calls=None))])
 
 
 def make_agent(script):
-    cfg = {"llm": {"base_url": "http://localhost:8000/v1", "api_key": "x"},
+    cfg = {"llm": {"base_url": "http://localhost:8000/v1", "api_key": "x", "model": "coder", "temperature": 0.4, "max_tokens": 512},
            "harness": {"dir": "/tmp"},
            "repo": {"workdir": "/tmp"},
            "max_steps": 10}
