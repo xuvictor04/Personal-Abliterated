@@ -86,7 +86,7 @@ class Agent:
         reminder = ("(reminder) The original task was:" + NL + task[:1000]
                    + NL + "Answer it completely, using the evidence above.")
         final = self.llm.chat(messages + [{"role": "user", "content": reminder}])
-        content = final.choices[0].message.content or ""
+        content = final.content or ""
         messages.append({"role": "assistant", "content": content})
         return content
 
@@ -107,7 +107,7 @@ class Agent:
                          " survey for an answer.")
             final = self.llm.chat(messages + [{"role": "user",
                                                "content": reminder}])
-            content = final.choices[0].message.content or ""
+            content = final.content or ""
             messages.append({"role": "assistant", "content": content})
             return content
         return answer or "(no reply)"
