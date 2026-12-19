@@ -21,7 +21,7 @@ class Agent:
         return total // 4
 
     def _trim(self, messages):
-        budget = 50000
+        budget = 200000
         if self._tokens(messages) <= budget:
             return messages
         head = messages[:2]
