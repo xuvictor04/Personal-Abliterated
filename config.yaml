@@ -3,7 +3,7 @@ llm:
   api_key: dummy
   model: coder
   temperature: 0.4
-  max_tokens: 8192
+  max_tokens: 32768
 
 repo:
   workdir: /root/code/myrepo
@@ -11,4 +11,4 @@ repo:
 harness:
   dir: /root/harness
 
-max_steps: 120
+max_steps: 300
