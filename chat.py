@@ -1,26 +1,60 @@
-"""Interactive chat: the agent keeps full session memory between turns."""
+"""Interactive chat with the agent.
+
+Input is PASTE-SAFE: multi-line pastes are collected into ONE message
+(sent ~0.4s after the last line arrives), never fragmented into
+separate turns. Type or paste, press Enter, your message sends.
+'exit' or Ctrl+C quits.
+"""
+import select
+import sys
 import yaml
 from agent import Agent
 from prompts import chat_system
 
-cfg = yaml.safe_load(open("config.yaml"))
-print("Harness chat — 'exit' or Ctrl+C to leave. Repo:", cfg["repo"]["workdir"])
-agent = Agent(cfg, "", cfg["repo"]["workdir"])
-agent.system = chat_system()   # set after Agent registers harness_dir
-messages = []
+NL = chr(10)
+QUIET = 0.4
 
-while True:
-    try:
-        user = input("\nyou> ").strip()
-    except (KeyboardInterrupt, EOFError):
-        print("\nbye"); break
-    if not user:
-        continue
-    if user == "exit":
-        print("bye"); break
-    if len(messages) > 40:          # keep context from growing forever
-        messages = messages[-40:]
-    print()
-    reply = agent.run_conversation(messages)
-    if reply:
-        print(reply)
+
+def read_message():
+    """Collect lines until a quiet period. Returns str, or None on EOF."""
+    sys.stdout.write(NL + "you> ")
+    sys.stdout.flush()
+    buf = []
+    timeout = None                    # first line: wait as long as needed
+    while True:
+        ready, _, _ = select.select([sys.stdin], [], [], timeout)
+        if not ready:
+            break                     # quiet period -> message complete
+        line = sys.stdin.readline()
+        if not line:                  # EOF (Ctrl+D)
+            if buf:
+                break
+            return None
+        buf.append(line.rstrip(NL))
+        timeout = QUIET               # subsequent lines: paste window
+    return NL.join(buf).strip()
+
+
+def main():
+    cfg = yaml.safe_load(open("config.yaml"))
+    print("Harness chat. Paste multi-line messages freely; they send as")
+    print("one message. 'exit' quits.")
+    agent = Agent(cfg, "", cfg["repo"]["workdir"])
+    agent.system = chat_system()      # after Agent registers context
+    messages = []
+    while True:
+        user = read_message()
+        if user is None or user == "exit":
+            print("bye")
+            return
+        if not user:
+            continue
+        messages.append({"role": "user", "content": user})
+        print()
+        reply = agent.run_conversation(messages)
+        if reply:
+            print(reply)
+
+
+if __name__ == "__main__":
+    main()

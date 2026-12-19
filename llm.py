@@ -12,6 +12,7 @@ class LLM:
     def chat(self, messages, tools=None):
         for attempt in range(6):
             try:
+                import json as _j; open('/root/harness/last_request.json','w').write(_j.dumps({'messages':messages,'tools':tools},indent=1,default=str))
                 resp = self.client.chat.completions.create(
                     model=self.model, messages=messages,
                     tools=tools or None,
