@@ -1,2 +1,3 @@
 # Harness memory (the agent appends lessons; injected every session)
 - When mapping or exploring the repo, batch aggressively: use `run` with compound commands (e.g. `find . -name "*.py" | head -50`, `wc -l .../*, cat` of several small files at once) instead of one read_file per file. Prefer 5 broad commands over 40 narrow ones.
+- Memory management improvement: Added a memory limit to the `memorize` tool to prevent memory exhaustion. The tool now keeps only the last 100 lines of memory by trimming older entries when new ones are added. Changed file write mode from append ("a") to write ("w") to allow trimming. Added comprehensive test `test_memorize_limit` to verify the limit works correctly. Updated the tool description to emphasize using it sparingly.
