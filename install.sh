@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # One-line installer for the self-improving harness.
-# Usage: curl -fsSL <REPO_RAW_URL>/install.sh | bash
+# Usage: curl -fsSL https://github.com/xuvictor04/Personal-Abliterated.git/install.sh | bash
 set -euo pipefail
 
-REPO_URL="${REPO_URL:-GITHUB_REPO_URL}"   # replaced at install time
+REPO_URL="${REPO_URL:https://github.com/xuvictor04/Personal-Abliterated.git}"   # replaced at install time
 TARGET="${HOME}/harness"
 
 echo "=== [1/3] fetching harness repo ==="

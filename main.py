@@ -8,6 +8,9 @@ cfg = yaml.safe_load(open("config.yaml"))
 
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "chat"
+    if mode not in ("chat", "review", "self-improve"):
+        sys.argv.insert(1, "chat")
+        mode = "chat"
     if mode == "self-improve":
         goal = " ".join(sys.argv[2:]) or (
             "Read memory.md, find the most valuable gap in your own prompts "
