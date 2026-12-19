@@ -5,7 +5,8 @@ from prompts import chat_system
 
 cfg = yaml.safe_load(open("config.yaml"))
 print("Harness chat — 'exit' or Ctrl+C to leave. Repo:", cfg["repo"]["workdir"])
-agent = Agent(cfg, chat_system(), cfg["repo"]["workdir"])
+agent = Agent(cfg, "", cfg["repo"]["workdir"])
+agent.system = chat_system()   # set after Agent registers harness_dir
 messages = []
 
 while True:
