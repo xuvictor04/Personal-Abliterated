@@ -4,6 +4,16 @@ from pathlib import Path
 from toolio import shell_result, deliver, clip
 
 TOOLS, IMPL, CONTEXT = [], {}, {}
+_read_state = {}   # path -> times read this session
+
+def _read_note(path):
+    n = _read_state.get(path, 0)
+    _read_state[path] = n + 1
+    if n == 0:
+        return ""
+    return (f"\n[already read {n}x this session - the content above is "
+            f"identical to what you have. Do not re-read; use what you "
+            f"have or take a different action.]")
 
 DESTRUCTIVE = re.compile(
     r"rm\s+-rf\s+(/|~|\$HOME)|shutdown|reboot|mkfs|:\(\)\{.*\};:")
@@ -36,18 +46,28 @@ def _resolve(path):
 def run(command):
     if DESTRUCTIVE.search(command):
         return f"BLOCKED (looks destructive): {command}"
-    return shell_result(command, CONTEXT["workdir"])
+    out = shell_result(command, CONTEXT["workdir"])
+    # annotate repeated reads through cat/head/sed
+    import re as _re
+    for m in _re.finditer(r"(?:cat|head|sed)\s+[^|;]*?([\w./-]+\.\w+)", command):
+        p = m.group(1)
+        if _read_state.get(p, 0) > 0:
+            out += ("\n[already read " + str(_read_state[p]) + "x this session: "
+                    + p + " - identical content. Do not re-read.]")
+            _read_state[p] += 1
+    return out
 
 @tool("Read a file in the repo. Optional offset (line to start) and "
       "limit (number of lines) for ranged reads of large files.")
 def read_file(path, offset=None, limit=None):
     text = _resolve(path).read_text(errors="replace")
+    _pre = _read_note(path)
     if offset is None and limit is None:
-        return clip(text)
+        return clip(text) + _pre
     lines = text.splitlines(keepends=True)
     start = max(0, int(offset or 0))
     end = len(lines) if limit is None else min(len(lines), start + int(limit))
-    return clip("".join(f"{start+i+1:5d}: {l}" for i, l in enumerate(lines[start:end])) or "(empty range)")
+    return clip("".join(f"{start+i+1:5d}: {l}" for i, l in enumerate(lines[start:end])) or "(empty range)") + _pre
 
 @tool("Create or overwrite a file with the COMPLETE final content.")
 def write_file(path, content):
