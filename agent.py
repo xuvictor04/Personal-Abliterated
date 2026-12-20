@@ -8,7 +8,7 @@ Layers, each in ONE place:
 Contracts (tests/test_contracts.py): results honest, loops marked,
 own-words binding fires on any loop, transcript complete.
 """
-import json, sys, time, hashlib
+import json, sys, time, hashlib, re
 from llm import LLM
 from tools import TOOLS, execute, CONTEXT
 from loopguard import guard
@@ -102,14 +102,25 @@ class Agent:
         return None
 
     def _bind_own_words(self, result, own):
-        if "This is a loop" in result and own:
-            return result.replace(
-                "This is a loop: repeating it returns nothing new.",
-                "This is a loop: repeating it returns nothing new.\n"
-                "YOUR OWN analysis, stated moments ago:\n\"" + own[:400]
-                + "\"\nYou wrote this plan but have not acted on it. "
-                "Execute your stated plan now, or state a different one.")
-        return result
+        """General: on a loop, extract the file the model's own analysis
+        names, and state the un-acted-upon fix as the pending task."""
+        if "This is a loop" not in result or not own:
+            return result
+        # find files its analysis mentions - general, no project knowledge
+        files = re.findall(r"[\w/]+\.py", own)
+        file_note = ""
+        if files:
+            uniq = sorted(set(files))
+            file_note = (" The files your own analysis names: "
+                         + ", ".join(uniq)
+                         + ". An edit to one of these is the action your "
+                           "analysis implies.")
+        return result.replace(
+            "This is a loop: repeating it returns nothing new.",
+            "This is a loop: repeating it returns nothing new.\n"
+            "YOUR OWN analysis, stated moments ago:\n\"" + own[:400]
+            + "\"\nYou stated this fix but have not made the edit it "
+              "describes." + file_note)
 
     # ---------- layer 2: the loop ----------
 
