@@ -4,16 +4,36 @@ from pathlib import Path
 from toolio import shell_result, deliver, clip
 
 TOOLS, IMPL, CONTEXT = [], {}, {}
-_read_state = {}   # path -> times read this session
 
-def _read_note(path):
-    n = _read_state.get(path, 0)
-    _read_state[path] = n + 1
+import hashlib as _hl
+_result_hash = {}   # key -> list of result hashes this session
+
+def _loop_note(key, result):
+    """GENERAL: any tool result that revisits an earlier state is a loop.
+    Works for files, greps, imports, commands - anything with a result."""
+    h = _hl.sha256(result.encode()).hexdigest()[:10]
+    hist = _result_hash.setdefault(key, [])
+    if h in hist:
+        n = hist.count(h) + 1
+        hist.append(h)
+        return (f"\n[result seen {n}x now - identical to earlier. This is "
+                f"a loop: repeating it returns nothing new. The state has "
+                f"not changed since you last saw this exact result.]")
+    hist.append(h)
+    return ""
+_read_state = {}   # (path, region) -> times read this session
+
+def _read_note(path, region="whole"):
+    key = (path, region)
+    n = _read_state.get(key, 0)
+    _read_state[key] = n + 1
     if n == 0:
         return ""
-    return (f"\n[already read {n}x this session - the content above is "
-            f"identical to what you have. Do not re-read; use what you "
-            f"have or take a different action.]")
+    return (f"\n[this exact region read {n}x this session; identical "
+            f"content each time. If you can recall it, you don't need it "
+            f"again - but if buried, re-reading is fine. Consider: does "
+            f"the answer lie in more reading, or in what you already "
+            f"have?]")
 
 DESTRUCTIVE = re.compile(
     r"rm\s+-rf\s+(/|~|\$HOME)|shutdown|reboot|mkfs|:\(\)\{.*\};:")
@@ -52,8 +72,8 @@ def run(command):
     for m in _re.finditer(r"(?:cat|head|sed)\s+[^|;]*?([\w./-]+\.\w+)", command):
         p = m.group(1)
         if _read_state.get(p, 0) > 0:
-            out += ("\n[already read " + str(_read_state[p]) + "x this session: "
-                    + p + " - identical content. Do not re-read.]")
+            out += ("\n[read " + str(_read_state[p]) + "x this session: "
+                    + p + " - identical content each time; recall it or re-read as you judge.]")
             _read_state[p] += 1
     return out
 
@@ -61,7 +81,8 @@ def run(command):
       "limit (number of lines) for ranged reads of large files.")
 def read_file(path, offset=None, limit=None):
     text = _resolve(path).read_text(errors="replace")
-    _pre = _read_note(path)
+    _region = "whole" if (offset is None and limit is None) else f"{offset}:{limit}"
+    _pre = _read_note(path, _region)
     if offset is None and limit is None:
         return clip(text) + _pre
     lines = text.splitlines(keepends=True)
@@ -86,8 +107,17 @@ def edit_file(path, old_str, new_str):
         return f"EDIT FAILED: old_str not found in {path}"
     if n > 1:
         return f"EDIT FAILED: old_str found {n} times - add more context"
-    p.write_text(text.replace(old_str, new_str, 1))
-    return f"edited {path}: {len(old_str)} -> {len(new_str)} chars"
+    new_text = text.replace(old_str, new_str, 1)
+    p.write_text(new_text)
+    _loop = ""
+    # show the model the file's CURRENT state around the edit - no stale memory
+    pos = new_text.find(new_str)
+    line_no = new_text[:pos].count("\n") + 1
+    lines = new_text.splitlines()
+    lo, hi = max(0, line_no - 4), min(len(lines), line_no + 5)
+    ctx = "\n".join(f"{n+1:4d}: {lines[n]}" for n in range(lo, hi))
+    return (f"edited {path}: {len(old_str)} -> {len(new_str)} chars\n"
+            f"current state, lines around the edit:\n{ctx}")
 
 @tool("List files matching a glob pattern (e.g. 'src/**/*.py').")
 def glob(pattern):
@@ -159,7 +189,9 @@ def execute(name, args):
     try:
         _r = fn(**args)
         log_action(name, args, _r)
-        return deliver(_r)
+        _r = _r if isinstance(_r, str) else str(_r)
+        _note = _loop_note(name + ":" + str(args.get("path") or args.get("command") or args)[:120], _r)
+        return deliver(_r) + _note
     except TypeError as e:
         # schema-vs-signature mismatch: now impossible, but loud if it happens
         return f"TOOL ERROR: {e}. Valid params: {list(inspect.signature(fn).parameters)}"
