@@ -23,7 +23,11 @@ class Agent:
         total = 0
         for m in messages:
             total += len(str(m.get("content") or ""))
-        return total // 4
+            for tc in (m.get("tool_calls") or []):
+                fn = tc.get("function", {}) if isinstance(tc, dict) else {}
+                total += len(str(fn.get("arguments") or "")) + 20
+            total += 10   # per-message overhead (role, framing)
+        return total // 3   # conservative: code/JSON ~3 chars/token
 
     def _trim(self, messages):
         """Boundary-aware compaction: never mutilate exchanges; summarize the middle."""

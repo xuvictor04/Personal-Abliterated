@@ -16,7 +16,7 @@ def tool(name, desc, props, required):
         return fn
     return deco
 
-MAX_TOOL_OUTPUT = 60000   # 1M-context model can afford real output
+MAX_TOOL_OUTPUT = 900000   # 1M-context model can afford real output
 
 def _clip(text, limit=MAX_TOOL_OUTPUT):
     text = text or ""
@@ -170,7 +170,7 @@ def skills_index():
 
 def memory_text():
     p = _harness_resolve("memory.md")
-    return _clip(p.read_text(), 3000) if p.exists() else "(empty)"
+    return _clip(p.read_text()) if p.exists() else "(empty)"
 
 
 # --- loopguard backstop: refuse re-running a command that just failed identically ---
