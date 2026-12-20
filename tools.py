@@ -16,10 +16,18 @@ def tool(name, desc, props, required):
         return fn
     return deco
 
-def _clip(text, limit=6000):
+MAX_TOOL_OUTPUT = 60000   # 1M-context model can afford real output
+
+def _clip(text, limit=MAX_TOOL_OUTPUT):
     text = text or ""
-    return text if len(text) <= limit else (
-        f"[...{len(text)-limit} chars clipped...]\n" + text[-limit:])
+    if len(text) <= limit:
+        return text
+    # keep the HEAD (exit code, first matches, structure) + honest marker
+    half = limit // 2
+    return (text[:half]
+            + f"\n[...{len(text)-limit} chars clipped; "
+            + f"use a narrower query or read specific lines...]"
+            + text[-half:])
 
 def _resolve(path):
     root = Path(CONTEXT["workdir"]).resolve()
@@ -55,6 +63,10 @@ def run(command):
     _t0 = _dt.datetime.now()
     if DESTRUCTIVE.search(command):
         return f"BLOCKED (looks destructive): {command}"
+    _lg = _loopguard_check(command)
+    if _lg is not None:
+        print("  [loopguard] declining identical failed command", flush=True)
+        return _lg
     try:
         r = subprocess.run(command, shell=True, cwd=CONTEXT["workdir"],
                            capture_output=True, text=True, timeout=900)
@@ -62,6 +74,7 @@ def run(command):
         return "TIMEOUT after 900s"
     _dur = (_dt.datetime.now()-_t0).total_seconds()
     print(f"[{_dt.datetime.now().strftime('%H:%M:%S')}] done in {_dur:.0f}s", flush=True)
+    _loopguard_record(command, "exit=%d" % r.returncode)
     return _clip(f"exit={r.returncode}\n{r.stdout}\n{r.stderr}")
 
 @tool("git_commit", "Stage all changes in the target repo and commit.",
@@ -158,3 +171,19 @@ def skills_index():
 def memory_text():
     p = _harness_resolve("memory.md")
     return _clip(p.read_text(), 3000) if p.exists() else "(empty)"
+
+
+# --- loopguard backstop: refuse re-running a command that just failed identically ---
+_run_last = {"command": None, "failed": False}
+
+def _loopguard_check(command):
+    if _run_last["command"] == command and _run_last["failed"]:
+        return ("[loopguard] This exact command just failed the same way. "
+                "Re-running it unchanged will reproduce the same error. "
+                "Instead: state why it failed, and read or edit the "
+                "relevant file before executing again.")
+    return None
+
+def _loopguard_record(command, exit_line):
+    _run_last["command"] = command
+    _run_last["failed"] = ("exit=0" not in exit_line)

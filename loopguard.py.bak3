@@ -1,0 +1,78 @@
+"""Anti-loop guards. Call guard(messages) immediately before each LLM request.
+
+Self-contained: no prompts.py coupling. The behavioral contract is merged into
+the system message once, per-run.
+"""
+import json
+
+CONTRACT = """You prefer understanding over re-running. When a command fails,
+it's usually telling you exactly which two parts of the code disagree - reading
+the relevant lines of source is faster than re-executing. A good habit:
+before each tool call, one line: PLAN: <what this action changes or reveals>.
+Note that the shell will decline to run a command identical to the previous
+one - so vary the command, or inspect/edit files instead."""
+
+CHECKPOINT_EVERY = 40
+NUDGE_TEMPLATE = (
+    "NOTICE: you have run this identical command {n} times; the result is "
+    "always '{tail}'. Per your operating rules: (1) state in one line why it "
+    "fails, (2) read the relevant source before any further execution. Do NOT "
+    "execute the same command again."
+)
+_CHECKPOINT_MESSAGE = (
+    "CHECKPOINT: reply with 3 lines: (a) current goal, (b) what has been "
+    "verified working, (c) current blocker. Then continue."
+)
+
+def _last_k_commands(msgs, k=3):
+    cmds = []
+    for m in reversed(msgs):
+        for tc in reversed(m.get("tool_calls") or []):
+            try:
+                cmds.append(json.loads(tc["function"]["arguments"]).get("command"))
+            except Exception:
+                return []
+            if len(cmds) >= k:
+                return cmds
+    return cmds
+
+def _last_tool_result(msgs):
+    for m in reversed(msgs):
+        if m.get("role") == "tool" and isinstance(m.get("content"), str):
+            return m["content"].strip().replace("\n", " | ")[-200:]
+    return ""
+
+def guard(messages):
+    """Returns (messages, interventions). Mutates `messages` in place."""
+    interventions = []
+
+    # 1) merge contract into system prompt once per run
+    if messages and messages[0].get("role") == "system" \
+            and "loopguard" not in messages[0].get("content", ""):
+        messages[0]["content"] = (messages[0].get("content") or "") + CONTRACT
+        interventions.append("contract-merged")
+
+    # 2) repetition nudge: 3 consecutive byte-identical commands
+    cmds = _last_k_commands(messages, k=3)
+    if len(cmds) == 3 and len(set(cmds)) == 1:
+        messages.append({"role": "user", "content": NUDGE_TEMPLATE.format(
+            n=3, tail=_last_tool_result(messages))})
+        interventions.append("repetition-nudge")
+
+    # 3) periodic altitude check (skip if a nudge just fired - it's richer)
+    if not interventions and messages \
+            and len(messages) % CHECKPOINT_EVERY == 0:
+        messages.append({"role": "user", "content": _CHECKPOINT_MESSAGE})
+        interventions.append("checkpoint")
+
+    return messages, interventions
+
+_consecutive_nudges = 0
+
+def should_bump_temperature(interventions):
+    global _consecutive_nudges
+    if "repetition-nudge" in interventions:
+        _consecutive_nudges += 1
+        return _consecutive_nudges >= 2
+    _consecutive_nudges = 0
+    return False

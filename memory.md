@@ -4,3 +4,10 @@
 - Context on the target repo: full test suite on CPU is very slow (~30+ min); single test files are fast. Decide wisely which is worth it.
 - Terminology in this project: TWO different "harnesses" exist. (1) The agent harness = ME, this codebase (harness_read/write/test refer to my own files). (2) The repo's own harness modules = the target repo's scale/tools/harness/ gates (G-TOOL0, G-PY, G-SEARCH...) and scale/loop/harness/ (gloop1, gres...). Never conflate them. "The harness gates" in user messages = the repo's gates.
 - TARGET REPO: /root/code/myrepo (branch pull-expert); model code in scale/. My own agent code is at /root/harness — rarely relevant when auditing or editing the target repo.
+
+
+## session compaction
+stubbed summary of the middle
+
+## session compaction
+stub summary

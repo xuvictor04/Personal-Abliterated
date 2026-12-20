@@ -2,7 +2,12 @@ import json, sys
 from llm import LLM
 from tools import TOOLS, execute, CONTEXT
 
+from loopguard import guard
+
 NL = chr(10)
+
+
+DEFAULT_TOKEN_BUDGET = 900000
 
 
 class Agent:
@@ -21,37 +26,61 @@ class Agent:
         return total // 4
 
     def _trim(self, messages):
-        budget = 900000
-        if self._tokens(messages) <= budget:
+        """Boundary-aware compaction: never mutilate exchanges; summarize the middle."""
+        _budget = getattr(self, "budget", DEFAULT_TOKEN_BUDGET)
+        if self._tokens(messages) <= _budget:
             return messages
-        head = messages[:2]
-        middle = messages[2:-20]
-        tail = messages[-20:]
-        if middle:
-            middle_text = ""
-            for mm in middle:
-                c = str(mm.get("content") or "")[:500]
-                middle_text += mm["role"] + ": " + c + chr(10)
-            prompt = ("Summarize this working session concisely - key files "
-                      "read, commands run, findings, decisions, current "
-                      "state. Keep every file path and conclusion. Output "
-                      "only the summary:" + chr(10) + middle_text[:150000])
-            try:
-                resp = self.llm.chat(
-                    [{"role": "system",
-                      "content": "You compress agent transcripts."},
-                     {"role": "user", "content": prompt}], tools=None)
-                summary = resp.content or middle_text[:3000]
-            except Exception:
-                summary = middle_text[:3000]
-            condensed = [{"role": "system",
-                         "content": "Earlier session (summarized): "
-                                    + summary}]
-            print("  [context condensed: %d msgs -> summary + recent]"
-                  % len(middle))
-            return head + condensed + tail
-        print("  [context trimmed to %d messages]" % len(head + tail))
-        return head + tail
+        head, tail_n = messages[:2], 60
+        tail_start = len(messages) - tail_n
+        while tail_start > len(head):
+            if messages[tail_start].get("role") == "tool":
+                tail_start -= 1
+            else:
+                break
+        middle = messages[2:tail_start]
+        milestones = [m for m in middle
+                      if m.get("role") == "assistant"
+                      and m.get("content") and not m.get("tool_calls")]
+        try:
+            summary = self.llm.chat([{"role": "system", "content":
+                "Summarize this coding-session history. Keep: goals, files touched, "
+                "bugs found/fixed (one line each), tests status, current "
+                "hypothesis. 15 lines max."},
+                {"role": "user", "content": self._as_text(middle)}], tools=None)
+            summary_text = summary.content if hasattr(summary, "content") else str(summary)
+            with open("/root/harness/memory.md", "a") as f:
+                f.write("\n\n## session compaction\n" + summary_text)
+            compacted = head + milestones + messages[tail_start:] + [
+                {"role": "user", "content":
+                 "(history compacted: older exchanges summarized into memory.md; "
+                  "milestone messages above are verbatim)"}]
+        except Exception:
+            compacted = head + milestones + messages[tail_start:]
+        print("  [compacted %d -> %d messages, %d milestones kept]"
+              % (len(messages), len(compacted), len(milestones)))
+        return compacted
+
+    def _as_text(self, messages):
+        out = []
+        for m in messages:
+            role = m.get("role", "?")
+            if m.get("tool_calls"):
+                cmds = "; ".join(tc["function"]["arguments"] for tc in m["tool_calls"])
+                out.append(role + ": ran " + cmds)
+            elif isinstance(m.get("content"), str):
+                out.append(role + ": " + m["content"][:500])
+        return "\n".join(out)
+
+    def _as_text(self, messages):
+        out = []
+        for m in messages:
+            role = m.get("role", "?")
+            if m.get("tool_calls"):
+                cmds = "; ".join(tc["function"]["arguments"] for tc in m["tool_calls"])
+                out.append(role + ": ran " + cmds)
+            elif isinstance(m.get("content"), str):
+                out.append(role + ": " + m["content"][:500])
+        return "\n".join(out)
 
 
     def _append_assistant(self, messages, msg):
@@ -67,6 +96,14 @@ class Agent:
     def _loop(self, messages):
         last_calls = []
         for _ in range(self.max_steps):
+            messages, _iv = guard(messages)  # loopguard
+            # circuit breaker: no new commands in 15 turns = terminate
+            _recent = [(tc.get("function", {}).get("name", ""),
+                        tc.get("function", {}).get("arguments", ""))
+                       for m in messages[-15:] for tc in (m.get("tool_calls") or [])]
+            if len(_recent) >= 15 and len(set(_recent)) <= 5:
+                print("  [circuit breaker] commands not diversifying - stopping")
+                break
             msg = self.llm.chat(messages, TOOLS)
             if not msg.tool_calls:
                 self._append_assistant(messages, msg)
@@ -94,6 +131,13 @@ class Agent:
                                  "content": execute(tc.function.name, args)})
             last_calls.append(sigs)
             messages[:] = self._trim(messages)
+        # loopguard: also compact on message count, preserving memory.md
+        if len(messages) > 300:
+            memory = open("/root/harness/memory.md").read() if \
+                __import__("pathlib").Path("/root/harness/memory.md").exists() else ""
+            messages[:] = (messages[:2]
+                + [{"role": "user", "content": "Compacted history. memory.md:\n" + memory}]
+                + messages[-40:])
         return None
 
     def run(self, task):
