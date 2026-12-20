@@ -40,3 +40,10 @@ def test_unknown_tool_loud():
 def test_typeerror_names_valid_params():
     out = tools.execute("read_file", {"path": "pytest.ini", "bogus": 1})
     assert "Valid params" in out
+
+def test_action_log_records():
+    import os
+    tools.execute("run", {"command": "echo contract_test_marker"})
+    assert os.path.exists("/root/harness/actions.log")
+    log = open("/root/harness/actions.log").read()
+    assert "contract_test_marker" in log

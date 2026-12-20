@@ -114,7 +114,6 @@ class Agent:
             sigs = [(tc.function.name, tc.function.arguments)
                     for tc in msg.tool_calls]
             # loop guard: any single call repeated 4+ times this turn
-            repeat = any(last_calls.count(s) >= 3 for s in sigs)
             # human interrupt channel: inject pending lines before next action
             for line in (getattr(self, "pending_interrupts", None) or [])[:]:
                 messages.append({"role": "user", "content": "[user interrupt] " + line})
@@ -126,9 +125,6 @@ class Agent:
                 args = json.loads(tc.function.arguments or "{}")
                 print("  -> %s(%s)" % (tc.function.name, str(args)[:120]))
                 result = execute(tc.function.name, args)
-                if repeat:
-                    result = "[note: this exact call has run several times " \
-                             "already this turn] " + result
                 messages.append({"role": "tool", "tool_call_id": tc.id,
                                  "content": result})
             last_calls.append(sigs)

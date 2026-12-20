@@ -1,4 +1,5 @@
 import json, re, glob, inspect
+from logio import log_action
 from pathlib import Path
 from toolio import shell_result, deliver, clip
 
@@ -136,7 +137,9 @@ def execute(name, args):
     if not fn:
         return f"unknown tool {name}"
     try:
-        return deliver(fn(**args))
+        _r = fn(**args)
+        log_action(name, args, _r)
+        return deliver(_r)
     except TypeError as e:
         # schema-vs-signature mismatch: now impossible, but loud if it happens
         return f"TOOL ERROR: {e}. Valid params: {list(inspect.signature(fn).parameters)}"

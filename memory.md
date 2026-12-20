@@ -9,3 +9,4 @@
 
 
 - [goal] B=priority: continual learning, mechanisms DESIGNED NOT IMPLEMENTED (no code matches; see B-continual-learning/ docs). A=multimodality (loader fixed, commit 3aae116ec). Stage 3 done, no GPU runs yet.
+- Habit: when a diagnostic feels stuck (same check, same answer), read harness actions via harness_read('actions.log') to see your own recent calls and results. Repetition you can see is repetition you can stop. If a hypothesis is disproven, drop it and run the next test.\n
