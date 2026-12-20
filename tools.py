@@ -50,6 +50,9 @@ def glob_files(pattern):
 @tool("run", "Run a shell command in the target repo (git, gh, python, pytest...).",
       {"command": {"type": "string"}}, ["command"])
 def run(command):
+    import sys as _sys, datetime as _dt
+    print(f"[{ _dt.datetime.now().strftime('%H:%M:%S') }] running: {command[:100]}", flush=True)
+    _t0 = _dt.datetime.now()
     if DESTRUCTIVE.search(command):
         return f"BLOCKED (looks destructive): {command}"
     try:
@@ -57,6 +60,8 @@ def run(command):
                            capture_output=True, text=True, timeout=900)
     except subprocess.TimeoutExpired:
         return "TIMEOUT after 900s"
+    _dur = (_dt.datetime.now()-_t0).total_seconds()
+    print(f"[{_dt.datetime.now().strftime('%H:%M:%S')}] done in {_dur:.0f}s", flush=True)
     return _clip(f"exit={r.returncode}\n{r.stdout}\n{r.stderr}")
 
 @tool("git_commit", "Stage all changes in the target repo and commit.",
@@ -105,6 +110,8 @@ def harness_test():
             timeout=600)
     except subprocess.TimeoutExpired:
         return "TIMEOUT after 600s"
+    _dur = (_dt.datetime.now()-_t0).total_seconds()
+    print(f"[{_dt.datetime.now().strftime('%H:%M:%S')}] done in {_dur:.0f}s", flush=True)
     return _clip(f"exit={r.returncode}\n{r.stdout}\n{r.stderr}")
 
 @tool("memorize", "Persist a durable lesson/insight to harness memory. It is "

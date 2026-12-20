@@ -58,7 +58,7 @@ def test_trim_preserves_system_and_first_user():
     for i in range(60):
         msgs.append({"role": "assistant", "content": "", "tool_calls": []})
         msgs.append({"role": "tool", "tool_call_id": str(i),
-                     "content": "x" * 50000})
+                     "content": "x" * 70000})
     trimmed = a._trim(msgs)
     assert trimmed != msgs
     assert trimmed[0]["role"] == "system"

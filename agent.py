@@ -25,13 +25,34 @@ class Agent:
         if self._tokens(messages) <= budget:
             return messages
         head = messages[:2]
-        tail = messages[2:]
-        while tail and self._tokens(head + tail) > budget:
-            tail = tail[1:]
-            while tail and tail[0]["role"] == "tool":
-                tail = tail[1:]
+        middle = messages[2:-20]
+        tail = messages[-20:]
+        if middle:
+            middle_text = ""
+            for mm in middle:
+                c = str(mm.get("content") or "")[:500]
+                middle_text += mm["role"] + ": " + c + chr(10)
+            prompt = ("Summarize this working session concisely - key files "
+                      "read, commands run, findings, decisions, current "
+                      "state. Keep every file path and conclusion. Output "
+                      "only the summary:" + chr(10) + middle_text[:150000])
+            try:
+                resp = self.llm.chat(
+                    [{"role": "system",
+                      "content": "You compress agent transcripts."},
+                     {"role": "user", "content": prompt}], tools=None)
+                summary = resp.content or middle_text[:3000]
+            except Exception:
+                summary = middle_text[:3000]
+            condensed = [{"role": "system",
+                         "content": "Earlier session (summarized): "
+                                    + summary}]
+            print("  [context condensed: %d msgs -> summary + recent]"
+                  % len(middle))
+            return head + condensed + tail
         print("  [context trimmed to %d messages]" % len(head + tail))
         return head + tail
+
 
     def _append_assistant(self, messages, msg):
         entry = {"role": "assistant", "content": msg.content or ""}

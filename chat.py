@@ -37,8 +37,12 @@ def read_message():
 
 def main():
     cfg = yaml.safe_load(open("config.yaml"))
-    print("Harness chat. Paste multi-line messages freely; they send as")
-    print("one message. 'exit' quits.")
+    print()
+    print("=" * 60)
+    print("  ✔ HARNESS LIVE — Qwen4-35B-abliterated · 1M ctx · thinking ON")
+    print(f"  target repo: {cfg['repo']['workdir']}")
+    print("=" * 60)
+    print("Paste multi-line messages freely; 'exit' quits.")
     agent = Agent(cfg, "", cfg["repo"]["workdir"])
     agent.system = chat_system()      # after Agent registers context
     messages = []
