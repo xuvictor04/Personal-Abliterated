@@ -5306,14 +5306,40 @@
   {
    "role": "user",
    "content": "NOTICE: you have made the identical tool call 3 times (write_file({\"path\": \"scale/multimodal/model.py\", \"content\": \"\\\"\\\"\\\"Multimodal LLM: vision, )). Repeating it will return the same result. Instead: state what you learned from it and what DIFFERENT action comes next."
+  },
+  {
+   "role": "user",
+   "content": "Lets resume"
+  },
+  {
+   "role": "user",
+   "content": "NOTICE: you have made the identical tool call 3 times (write_file({\"path\": \"scale/multimodal/model.py\", \"content\": \"\\\"\\\"\\\"Multimodal LLM: vision, )). Repeating it will return the same result. Instead: state what you learned from it and what DIFFERENT action comes next."
   }
  ],
  "tools": [
   {
    "type": "function",
    "function": {
+    "name": "run",
+    "description": "Run a shell command in the target repo (git, gh, python, pytest...). Output is delivered complete and honest - no need for '| head'.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "command": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "command"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
     "name": "read_file",
-    "description": "Read a file in the target repo (repo-relative path). Optional offset (0-based line number to start from) and limit (number of lines) for reading specific regions of large files.",
+    "description": "Read a file in the repo. Optional offset (line to start) and limit (number of lines) for ranged reads of large files.",
     "parameters": {
      "type": "object",
      "properties": {
@@ -5321,10 +5347,10 @@
        "type": "string"
       },
       "offset": {
-       "type": "integer"
+       "type": "string"
       },
       "limit": {
-       "type": "integer"
+       "type": "string"
       }
      },
      "required": [
@@ -5337,7 +5363,7 @@
    "type": "function",
    "function": {
     "name": "write_file",
-    "description": "Create or overwrite a file. Write the COMPLETE final content.",
+    "description": "Create or overwrite a file with the COMPLETE final content.",
     "parameters": {
      "type": "object",
      "properties": {
@@ -5359,7 +5385,7 @@
    "type": "function",
    "function": {
     "name": "edit_file",
-    "description": "Edit a file by replacing an exact substring with new text. old_str must match the file EXACTLY (including whitespace). Fails loudly if old_str is not found or is ambiguous.",
+    "description": "Edit a file by replacing an exact unique substring. Fails loudly if old_str is missing or ambiguous - add context to disambiguate.",
     "parameters": {
      "type": "object",
      "properties": {
@@ -5395,24 +5421,6 @@
      },
      "required": [
       "pattern"
-     ]
-    }
-   }
-  },
-  {
-   "type": "function",
-   "function": {
-    "name": "run",
-    "description": "Run a shell command in the target repo (git, gh, python, pytest...).",
-    "parameters": {
-     "type": "object",
-     "properties": {
-      "command": {
-       "type": "string"
-      }
-     },
-     "required": [
-      "command"
      ]
     }
    }
@@ -5464,7 +5472,7 @@
    "type": "function",
    "function": {
     "name": "harness_write",
-    "description": "Edit the harness's OWN code/prompts (paths relative to harness root: prompts.py, tools.py, main.py, memory.md, skills/...). Use this to improve yourself.",
+    "description": "Edit the harness's OWN code/prompts (paths relative to harness root).",
     "parameters": {
      "type": "object",
      "properties": {
@@ -5486,7 +5494,7 @@
    "type": "function",
    "function": {
     "name": "harness_read",
-    "description": "Read the harness's own files (memory.md, skills/*, prompts.py, tools.py...).",
+    "description": "Read the harness's own files (memory.md, skills/*, tools.py...).",
     "parameters": {
      "type": "object",
      "properties": {
@@ -5504,7 +5512,7 @@
    "type": "function",
    "function": {
     "name": "harness_test",
-    "description": "Run the harness's own test suite. You MUST call this after any harness_write and fix failures before finishing.",
+    "description": "Run the harness's own test suite. MUST be called after harness_write.",
     "parameters": {
      "type": "object",
      "properties": {},
@@ -5516,7 +5524,7 @@
    "type": "function",
    "function": {
     "name": "memorize",
-    "description": "Persist a durable lesson/insight to harness memory. It is injected into your system prompt in every future session. Use sparingly to avoid memory exhaustion.",
+    "description": "Persist a durable lesson to harness memory (injected into future system prompts). Use sparingly.",
     "parameters": {
      "type": "object",
      "properties": {
@@ -5534,7 +5542,7 @@
    "type": "function",
    "function": {
     "name": "add_skill",
-    "description": "Write a reusable skill file (markdown procedure) under skills/. Skills are listed in your system prompt; read one with harness_read('skills/<name>.md') before following it.",
+    "description": "Write a reusable skill file under skills/.",
     "parameters": {
      "type": "object",
      "properties": {
