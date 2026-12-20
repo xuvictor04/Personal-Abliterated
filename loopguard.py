@@ -24,7 +24,9 @@ NUDGE_TEMPLATE = (
 )
 
 def _call_key_repr(key):
-    name, args = key
+    if isinstance(key, str):              # loopdefs.get_loop_detection_key format
+        return key[:80]
+    name, args = key                     # legacy tuple format
     return (name or "?") + "(" + (args or "")[:80] + ")"
 
 def _last_k_calls(msgs, k=3):

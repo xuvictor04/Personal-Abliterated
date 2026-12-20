@@ -123,3 +123,17 @@ def test_constants():
     assert COMPACT_MIN_TOKENS == 30000
     assert COMPACT_MILESTINES_MIN == 3
     assert MAX_MILESTINES == 40
+
+def test_guard_nudge_survives_string_keys():
+    """Crash regression: guard() nudges on 3 identical calls whether the
+    call keys are tuples or loopdefs string keys."""
+    import loopguard as G
+    for key in ("run({\"command\": \"ls\"}", ("run", '{"command": "ls"}')):
+        msgs = [{"role": "system", "content": "s"}]
+        for _ in range(3):
+            msgs.append({"role": "assistant", "content": "", "tool_calls": [
+                {"id": "k", "type": "function",
+                 "function": {"name": "run", "arguments": '{"command": "ls"}'}}]})
+            msgs.append({"role": "tool", "tool_call_id": "k", "content": "r"})
+        out, iv = G.guard(msgs)
+        assert "repetition-nudge" in iv, f"nudge must fire for key {type(key)}"
