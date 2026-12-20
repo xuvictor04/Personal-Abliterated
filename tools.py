@@ -75,7 +75,11 @@ def run(command):
     _dur = (_dt.datetime.now()-_t0).total_seconds()
     print(f"[{_dt.datetime.now().strftime('%H:%M:%S')}] done in {_dur:.0f}s", flush=True)
     _loopguard_record(command, "exit=%d" % r.returncode)
-    return _clip(f"exit={r.returncode}\n{r.stdout}\n{r.stderr}")
+    _out = f"exit={r.returncode}\n{r.stdout}\n{r.stderr}"
+    if r.returncode == 0 and not r.stdout.strip():
+        _out += "[no output - command succeeded but printed nothing. "
+        _out += "If this was a search, there were no matches.]"
+    return _clip(_out)
 
 @tool("git_commit", "Stage all changes in the target repo and commit.",
       {"message": {"type": "string"}}, ["message"])
@@ -125,7 +129,11 @@ def harness_test():
         return "TIMEOUT after 600s"
     _dur = (_dt.datetime.now()-_t0).total_seconds()
     print(f"[{_dt.datetime.now().strftime('%H:%M:%S')}] done in {_dur:.0f}s", flush=True)
-    return _clip(f"exit={r.returncode}\n{r.stdout}\n{r.stderr}")
+    _out = f"exit={r.returncode}\n{r.stdout}\n{r.stderr}"
+    if r.returncode == 0 and not r.stdout.strip():
+        _out += "[no output - command succeeded but printed nothing. "
+        _out += "If this was a search, there were no matches.]"
+    return _clip(_out)
 
 @tool("memorize", "Persist a durable lesson/insight to harness memory. It is "
       "injected into your system prompt in every future session. "
