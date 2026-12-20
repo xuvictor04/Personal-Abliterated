@@ -8,7 +8,7 @@ separate turns. Type or paste, press Enter, your message sends.
 import select
 import sys
 import yaml
-from agent import Agent, _transcript
+from agent import Agent, record
 from prompts import chat_system
 
 NL = chr(10)
@@ -74,7 +74,7 @@ def main():
         if not user:
             continue
         messages.append({"role": "user", "content": user})
-        _transcript(messages[-1])
+        record(messages[-1])
         print()
         import _thread, time as _time
         PENDING = []

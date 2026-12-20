@@ -1,35 +1,47 @@
-import json, sys
+"""Agent: the tool loop, designed once.
+
+Layers, each in ONE place:
+  1. STREAM   - append/transcript: every message is recorded live
+  2. LOOP     - one honest dispatch: guard -> llm -> tools -> record
+  3. STATE    - the model's own analysis is captured and bound on loops
+  4. MEMORY   - boundary-aware compaction with milestones
+Contracts (tests/test_contracts.py): results honest, loops marked,
+own-words binding fires on any loop, transcript complete.
+"""
+import json, sys, time, hashlib
 from llm import LLM
 from tools import TOOLS, execute, CONTEXT
-
 from loopguard import guard
 
 NL = chr(10)
-
-
 DEFAULT_TOKEN_BUDGET = 900000
+TRANSCRIPT = "/root/harness/live.jsonl"
 
 
-_TRANSCRIPT = "/root/harness/live.jsonl"
+# ---------- layer 1: the stream ----------
 
-def _transcript(msg):
-    """Live transcript: every message, the moment it enters the stream."""
-    import json as _j, time as _t
+def record(m):
+    """Every message enters the transcript the moment it exists."""
     try:
-        with open(_TRANSCRIPT, "a") as f:
-            f.write(_j.dumps({"ts": _t.strftime("%H:%M:%S"),
-                             **msg}) + "\n")
+        with open(TRANSCRIPT, "a") as f:
+            f.write(json.dumps({"ts": time.strftime("%H:%M:%S"), **m}) + "\n")
     except Exception:
         pass
+
 
 class Agent:
     def __init__(self, cfg, system_prompt, workdir):
         self.llm = LLM(cfg["llm"])
         self.max_steps = cfg.get("max_steps", 40)
         self.system = system_prompt
+        self.budget = DEFAULT_TOKEN_BUDGET
+        self.pending = []          # mid-turn interrupts (chat.py fills)
+        self.working = False
         CONTEXT["workdir"] = workdir
         CONTEXT["harness_dir"] = cfg["harness"]["dir"]
         CONTEXT["py"] = sys.executable
+
+    # ---------- layer 4: memory ----------
 
     def _tokens(self, messages):
         total = 0
@@ -38,41 +50,33 @@ class Agent:
             for tc in (m.get("tool_calls") or []):
                 fn = tc.get("function", {}) if isinstance(tc, dict) else {}
                 total += len(str(fn.get("arguments") or "")) + 20
-            total += 10   # per-message overhead (role, framing)
-        return total // 3   # conservative: code/JSON ~3 chars/token
+            total += 10
+        return total // 3
 
     def _trim(self, messages):
-        """Boundary-aware compaction: never mutilate exchanges; summarize the middle."""
-        _budget = getattr(self, "budget", DEFAULT_TOKEN_BUDGET)
-        if self._tokens(messages) <= _budget:
+        if self._tokens(messages) <= self.budget:
             return messages
         head, tail_n = messages[:2], 60
         tail_start = len(messages) - tail_n
-        while tail_start > len(head):
-            if messages[tail_start].get("role") == "tool":
-                tail_start -= 1
-            else:
-                break
+        while tail_start > len(head) and messages[tail_start].get("role") == "tool":
+            tail_start -= 1
         middle = messages[2:tail_start]
         milestones = [m for m in middle
-                      if m.get("role") == "assistant"
-                      and m.get("content") and not m.get("tool_calls")]
+                      if m.get("role") == "assistant" and m.get("content")]
         try:
-            summary = self.llm.chat([{"role": "system", "content":
-                "Summarize this coding-session history. Keep: goals, files touched, "
-                "bugs found/fixed (one line each), tests status, current "
-                "hypothesis. 15 lines max."},
+            summary = self.llm.chat([
+                {"role": "system", "content":
+                 "Summarize: goals, files touched, bugs fixed, tests, "
+                 "current hypothesis. 15 lines max."},
                 {"role": "user", "content": self._as_text(middle)}], tools=None)
-            summary_text = summary.content if hasattr(summary, "content") else str(summary)
+            s = summary.content if hasattr(summary, "content") else str(summary)
             with open("/root/harness/memory.md", "a") as f:
-                f.write("\n\n## session compaction\n" + summary_text)
+                f.write("\n\n## session compaction\n" + s)
             compacted = head + milestones + messages[tail_start:] + [
-                {"role": "user", "content":
-                 "(history compacted: older exchanges summarized into memory.md; "
-                  "milestone messages above are verbatim)"}]
+                {"role": "user", "content": "(history compacted into memory.md)"}]
         except Exception:
             compacted = head + milestones + messages[tail_start:]
-        print("  [compacted %d -> %d messages, %d milestones kept]"
+        print("  [compacted %d -> %d, %d milestones]"
               % (len(messages), len(compacted), len(milestones)))
         return compacted
 
@@ -81,113 +85,100 @@ class Agent:
         for m in messages:
             role = m.get("role", "?")
             if m.get("tool_calls"):
-                cmds = "; ".join(tc["function"]["arguments"] for tc in m["tool_calls"])
-                out.append(role + ": ran " + cmds)
+                cmds = "; ".join(tc["function"]["arguments"]
+                                for tc in m["tool_calls"])
+                out.append(role + " ran " + cmds)
             elif isinstance(m.get("content"), str):
                 out.append(role + ": " + m["content"][:500])
         return "\n".join(out)
 
-    def _as_text(self, messages):
-        out = []
-        for m in messages:
-            role = m.get("role", "?")
-            if m.get("tool_calls"):
-                cmds = "; ".join(tc["function"]["arguments"] for tc in m["tool_calls"])
-                out.append(role + ": ran " + cmds)
-            elif isinstance(m.get("content"), str):
-                out.append(role + ": " + m["content"][:500])
-        return "\n".join(out)
+    # ---------- layer 3: state ----------
 
+    def _own_analysis(self, messages):
+        """The model's most recent text - loops bind the model to its words."""
+        for m in reversed(messages):
+            if m.get("role") == "assistant" and m.get("content"):
+                return m["content"].strip()
+        return None
 
-    def _append_assistant(self, messages, msg):
-        entry = {"role": "assistant", "content": msg.content or ""}
-        if msg.tool_calls:
-            entry["tool_calls"] = [
-                {"id": tc.id, "type": "function",
-                 "function": {"name": tc.function.name,
-                              "arguments": tc.function.arguments}}
-                for tc in msg.tool_calls]
+    def _bind_own_words(self, result, own):
+        if "This is a loop" in result and own:
+            return result.replace(
+                "This is a loop: repeating it returns nothing new.",
+                "This is a loop: repeating it returns nothing new.\n"
+                "YOUR OWN analysis, stated moments ago:\n\"" + own[:400]
+                + "\"\nYou wrote this plan but have not acted on it. "
+                "Execute your stated plan now, or state a different one.")
+        return result
+
+    # ---------- layer 2: the loop ----------
+
+    def _append(self, messages, entry):
         messages.append(entry)
-        _transcript(entry)
+        record(entry)
+
+    def _deliver_interrupts(self, messages):
+        for line in list(self.pending):
+            self._append(messages, {"role": "user",
+                                    "content": "[user interrupt] " + line})
+        self.pending.clear()
 
     def _loop(self, messages):
-        last_calls = []
         for _ in range(self.max_steps):
-            messages, _iv = guard(messages)  # loopguard
-            # circuit breaker: no new commands in 15 turns = terminate
-            _recent = [(tc.get("function", {}).get("name", ""),
-                        tc.get("function", {}).get("arguments", ""))
-                       for m in messages[-15:] for tc in (m.get("tool_calls") or [])]
-            if len(_recent) >= 15 and len(set(_recent)) <= 5:
-                print("  [note] many similar commands recently - continuing")
+            messages, _iv = guard(messages)
+            self._deliver_interrupts(messages)
+
             msg = self.llm.chat(messages, TOOLS)
             if not msg.tool_calls:
-                self._append_assistant(messages, msg)
+                entry = {"role": "assistant", "content": msg.content or ""}
+                self._append(messages, entry)
                 return msg.content
-            sigs = [(tc.function.name, tc.function.arguments)
+
+            own = self._own_analysis(messages)
+
+            entry = {"role": "assistant", "content": msg.content or ""}
+            if msg.tool_calls:
+                entry["tool_calls"] = [
+                    {"id": tc.id, "type": "function",
+                     "function": {"name": tc.function.name,
+                                  "arguments": tc.function.arguments}}
                     for tc in msg.tool_calls]
-            # loop guard: any single call repeated 4+ times this turn
-            # human interrupt channel: inject pending lines before next action
-            for line in (getattr(self, "pending_interrupts", None) or [])[:]:
-                messages.append({"role": "user", "content": "[user interrupt] " + line})
-                print("  [interrupt delivered]", flush=True)
-            if getattr(self, "pending_interrupts", None):
-                self.pending_interrupts[:] = []
-            # capture the model's own analysis text (content without calls)
-            _own = None
-            for _m in reversed(messages[:-1]):
-                if _m.get("role") == "assistant" and _m.get("content") \
-                        and not _m.get("tool_calls"):
-                    _own = _m["content"].strip()
-                    break
-            self._append_assistant(messages, msg)
+            self._append(messages, entry)
+
             for tc in msg.tool_calls:
                 args = json.loads(tc.function.arguments or "{}")
                 print("  -> %s(%s)" % (tc.function.name, str(args)[:120]))
                 result = execute(tc.function.name, args)
-                # if this result is a loop, bind the model to its own words
-                if "This is a loop" in result and _own:
-                    _quote = _own[:400]
-                    result = result.replace(
-                        "This is a loop: repeating it returns nothing new.",
-                        "This is a loop: repeating it returns nothing new.\n"
-                        "YOUR OWN analysis, stated moments ago:\n"
-                        "\"" + _quote + "\"\n"
-                        "You wrote this plan but have not acted on it. "
-                        "Execute your stated plan now, or state a different "
-                        "one - do not repeat the call.")
-                messages.append({"role": "tool", "tool_call_id": tc.id,
-                                 "content": result})
-                _transcript(messages[-1])
-            last_calls.append(sigs)
+                result = self._bind_own_words(result, own)
+                self._append(messages, {"role": "tool",
+                                        "tool_call_id": tc.id,
+                                        "content": result})
+
             messages[:] = self._trim(messages)
-        # loopguard: also compact on message count, preserving memory.md
-        if len(messages) > 300:
-            memory = open("/root/harness/memory.md").read() if \
-                __import__("pathlib").Path("/root/harness/memory.md").exists() else ""
-            messages[:] = (messages[:2]
-                + [{"role": "user", "content": "Compacted history. memory.md:\n" + memory}]
-                + messages[-40:])
         return None
+
+    # ---------- entry points ----------
 
     def run(self, task):
         messages = [
             {"role": "system", "content": self.system},
             {"role": "user", "content": task},
         ]
+        record(messages[0]); record(messages[1])
         answer = self._loop(messages)
         if answer is None:
             return "(max steps reached)"
         reminder = ("(reminder) The original task was:" + NL + task[:1000]
-                   + NL + "Answer it completely, using the evidence above.")
+                    + NL + "Answer it completely, using the evidence above.")
         final = self.llm.chat(messages + [{"role": "user", "content": reminder}])
         content = final.content or ""
-        messages.append({"role": "assistant", "content": content})
+        self._append(messages, {"role": "assistant", "content": content})
         return content
 
     def run_conversation(self, messages):
         if not any(m["role"] == "system" for m in messages):
             messages.insert(0, {"role": "system", "content": self.system})
+            record(messages[0])
         last_q = ""
         for m in reversed(messages):
             if m["role"] == "user":
@@ -195,14 +186,11 @@ class Agent:
                 break
         answer = self._loop(messages)
         if answer and last_q:
-            reminder = ("(reminder) The user's question was:" + NL
-                       + last_q[:500] + NL
-                       + "Answer THAT question directly and completely,"
-                         " using the evidence above. Never substitute a"
-                         " survey for an answer.")
-            final = self.llm.chat(messages + [{"role": "user",
-                                               "content": reminder}])
+            reminder = ("(reminder) The user's question was:" + NL + last_q[:500]
+                        + NL + "Answer THAT question directly and completely,"
+                          " using the evidence above.")
+            final = self.llm.chat(messages + [{"role": "user", "content": reminder}])
             content = final.content or ""
-            messages.append({"role": "assistant", "content": content})
+            self._append(messages, {"role": "assistant", "content": content})
             return content
         return answer or "(no reply)"
