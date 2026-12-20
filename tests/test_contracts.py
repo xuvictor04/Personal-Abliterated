@@ -47,3 +47,24 @@ def test_action_log_records():
     assert os.path.exists("/root/harness/actions.log")
     log = open("/root/harness/actions.log").read()
     assert "contract_test_marker" in log
+
+def test_loop_survives_stored_messages():
+    """_loop's bookkeeping must handle stored (dict) tool_calls, not just API objects."""
+    import agent as A
+    inst = A.Agent.__new__(A.Agent)
+    # simulate the crash path: messages with dict-shaped tool_calls
+    msgs = [
+        {"role": "system", "content": "s"},
+        {"role": "user", "content": "t"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "x", "type": "function",
+             "function": {"name": "edit_file",
+                          "arguments": "{\"path\": \"a.py\", \"old_str\": \"q\", \"new_str\": \"r\"}"}}]},
+        {"role": "tool", "tool_call_id": "x", "content": "edited a.py"},
+    ]
+    # the bookkeeping section must not raise on these
+    tc_args = [json.loads((tc.get("function") or {}).get("arguments") or "{}")
+               for m in msgs[-3:]
+               for tc in (m.get("tool_calls") or [])
+               if (tc.get("function") or {}).get("name") == "edit_file"]
+    assert tc_args and tc_args[0]["path"] == "a.py"

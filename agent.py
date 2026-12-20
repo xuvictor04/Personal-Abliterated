@@ -138,10 +138,10 @@ class Agent:
         _edited_files = {}   # path -> True until something executes it
         for _ in range(self.max_steps):
             # self-verification fact: edits that nothing has run since
-            for tc_args in [json.loads(tc.function.arguments or "{}")
+            for tc_args in [json.loads((tc.get("function") or {}).get("arguments") or "{}")
                             for m in messages[-3:]
                             for tc in (m.get("tool_calls") or [])
-                            if tc.get("function", {}).get("name") == "edit_file"]:
+                            if (tc.get("function") or {}).get("name") == "edit_file"]:
                 _edited_files[tc_args.get("path", "?")] = True
             for m in messages[-3:]:
                 if m.get("role") == "tool":
