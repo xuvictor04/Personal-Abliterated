@@ -115,6 +115,12 @@ class Agent:
                     for tc in msg.tool_calls]
             # loop guard: any single call repeated 4+ times this turn
             repeat = any(last_calls.count(s) >= 3 for s in sigs)
+            # human interrupt channel: inject pending lines before next action
+            for line in (getattr(self, "pending_interrupts", None) or [])[:]:
+                messages.append({"role": "user", "content": "[user interrupt] " + line})
+                print("  [interrupt delivered]", flush=True)
+            if getattr(self, "pending_interrupts", None):
+                self.pending_interrupts[:] = []
             self._append_assistant(messages, msg)
             for tc in msg.tool_calls:
                 args = json.loads(tc.function.arguments or "{}")

@@ -46,6 +46,7 @@ def main():
     import os
     SESSION = "/root/harness/session.json"
     agent = Agent(cfg, "", cfg["repo"]["workdir"])
+    agent.pending_interrupts = []
     agent.system = chat_system()      # after Agent registers context
     messages = []
     if os.path.exists(SESSION) and os.path.getsize(SESSION) > 10:
@@ -74,7 +75,27 @@ def main():
             continue
         messages.append({"role": "user", "content": user})
         print()
-        reply = agent.run_conversation(messages)
+        import _thread, time as _time
+        PENDING = []
+        def _watch_stdin():
+            # collect lines typed while the agent works
+            while agent._working:
+                try:
+                    import select as _s
+                    r, _, _ = _s.select([sys.stdin], [], [], 0.5)
+                    if r:
+                        line = sys.stdin.readline()
+                        if line.strip():
+                            PENDING.append(line.strip())
+                            print(f"  [queued for agent: {line.strip()[:60]}]")
+                except Exception:
+                    pass
+        agent._working = True
+        _thread.start_new_thread(_watch_stdin, ())
+        try:
+            reply = agent.run_conversation(messages)
+        finally:
+            agent._working = False
         if reply:
             print(reply)
         save_session()
