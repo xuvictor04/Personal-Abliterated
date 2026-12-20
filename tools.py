@@ -197,3 +197,64 @@ def execute(name, args):
         return f"TOOL ERROR: {e}. Valid params: {list(inspect.signature(fn).parameters)}"
     except Exception as e:
         return f"TOOL ERROR: {type(e).__name__}: {e}"
+
+
+@tool("Evaluate a Python expression in the repo and print the shape/dtype "
+      "of every tensor variable it produces. For debugging tensor "
+      "mismatches - shows exactly where shapes disagree, without writing "
+      "a probe script.")
+def shapes(code):
+    import tempfile, os, json as _j
+    prog = ("import torch\n" + code + "\n"
+            "for _n in list(globals()):\n"
+            "    _v = globals()[_n]\n"
+            "    if torch.is_tensor(_v): print(_n, tuple(_v.shape), _v.dtype)\n")
+    d = tempfile.mkdtemp()
+    p = os.path.join(d, "probe.py")
+    with open(p, "w") as f:
+        f.write(prog.replace("\\n", chr(10)))
+    return shell_result("python3 " + p, CONTEXT["workdir"], timeout=120)
+
+@tool("Run a Python statement in the repo and print the full exception "
+      "chain - the error, every frame, and local variables at each frame. "
+      "For finding WHERE and WHY something fails.")
+def trace(code):
+    import tempfile, os, json as _j
+    prog_lines = [
+        "import traceback, sys",
+        "try:",
+        "    exec(" + repr(code) + ")",
+        "except Exception:",
+        "    tb = sys.exc_info()[2]",
+        "    while tb:",
+        "        f = tb.tb_frame",
+        "        print('---', f.f_code.co_filename, 'line', tb.tb_lineno)",
+        "        for k, v in list(f.f_locals.items())[:12]:",
+        "            try:",
+        "                print('   ', k, '=', repr(v)[:120])",
+        "            except Exception:",
+        "                pass",
+        "        tb = tb.tb_next",
+        "    traceback.print_exc()",
+    ]
+    d = tempfile.mkdtemp()
+    p = os.path.join(d, "probe.py")
+    with open(p, "w") as f:
+        f.write(chr(10).join(prog_lines))
+    return shell_result("python3 " + p, CONTEXT["workdir"], timeout=120)
+
+@tool("Show what changed in the repo since the last commit - files and "
+      "their exact edits. For verifying an edit landed where intended.")
+def diff():
+    return shell_result("git diff && git status --short",
+                       CONTEXT["workdir"], timeout=60)
+
+@tool("Run the repo's test suite (or one file/test if given) and return "
+      "every failure with its full traceback. The fastest way to find "
+      "what's broken and whether a fix worked - prefer it over "
+      "hand-written probes.")
+def test(target=""):
+    t = target.strip() or "tests/"
+    return shell_result(
+        "python3 -m pytest " + t + " --tb=long -q 2>&1 | tail -80",
+        CONTEXT["workdir"], timeout=900)
