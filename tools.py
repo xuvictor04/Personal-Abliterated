@@ -122,6 +122,15 @@ def add_skill(name, content):
     p.write_text(content)
     return f"skill saved: skills/{name}.md"
 
+def skills_index():
+    d = _harness_resolve("skills")
+    files = sorted(f.stem for f in d.glob("*.md"))
+    return ", ".join(files) if files else "none yet"
+
+def memory_text():
+    p = _harness_resolve("memory.md")
+    return clip(p.read_text()) if p.exists() else "(empty)"
+
 def execute(name, args):
     fn = IMPL.get(name)
     if not fn:
