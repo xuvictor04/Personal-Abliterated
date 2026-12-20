@@ -43,9 +43,23 @@ def main():
     print(f"  target repo: {cfg['repo']['workdir']}")
     print("=" * 60)
     print("Paste multi-line messages freely; 'exit' quits.")
+    import os
+    SESSION = "/root/harness/session.json"
     agent = Agent(cfg, "", cfg["repo"]["workdir"])
     agent.system = chat_system()      # after Agent registers context
     messages = []
+    if os.path.exists(SESSION) and os.path.getsize(SESSION) > 10:
+        import json as _json
+        try:
+            messages = _json.load(open(SESSION))
+            print(f"(resumed session: {len(messages)} messages)")
+        except Exception:
+            messages = []
+    import atexit
+    def _save():
+        import json as _json
+        _json.dump(messages, open(SESSION, "w"))
+    atexit.register(_save)
     while True:
         user = read_message()
         if user is None or user == "exit":
