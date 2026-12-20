@@ -10,6 +10,18 @@ NL = chr(10)
 DEFAULT_TOKEN_BUDGET = 900000
 
 
+_TRANSCRIPT = "/root/harness/live.jsonl"
+
+def _transcript(msg):
+    """Live transcript: every message, the moment it enters the stream."""
+    import json as _j, time as _t
+    try:
+        with open(_TRANSCRIPT, "a") as f:
+            f.write(_j.dumps({"ts": _t.strftime("%H:%M:%S"),
+                             **msg}) + "\n")
+    except Exception:
+        pass
+
 class Agent:
     def __init__(self, cfg, system_prompt, workdir):
         self.llm = LLM(cfg["llm"])
@@ -96,6 +108,7 @@ class Agent:
                               "arguments": tc.function.arguments}}
                 for tc in msg.tool_calls]
         messages.append(entry)
+        _transcript(entry)
 
     def _loop(self, messages):
         last_calls = []
@@ -127,6 +140,7 @@ class Agent:
                 result = execute(tc.function.name, args)
                 messages.append({"role": "tool", "tool_call_id": tc.id,
                                  "content": result})
+                _transcript(messages[-1])
             last_calls.append(sigs)
             messages[:] = self._trim(messages)
         # loopguard: also compact on message count, preserving memory.md
