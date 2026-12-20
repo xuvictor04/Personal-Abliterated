@@ -56,7 +56,12 @@ def main():
         except Exception:
             messages = []
     import atexit
+    def save_session():
+        import json as _json
+        _json.dump(messages, open(SESSION, "w"))
+
     def _save():
+        save_session()
         import json as _json
         _json.dump(messages, open(SESSION, "w"))
     atexit.register(_save)
@@ -72,6 +77,7 @@ def main():
         reply = agent.run_conversation(messages)
         if reply:
             print(reply)
+        save_session()
 
 
 if __name__ == "__main__":

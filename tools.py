@@ -64,7 +64,8 @@ def run(command):
     if DESTRUCTIVE.search(command):
         return f"BLOCKED (looks destructive): {command}"
     try:
-        r = subprocess.run(command, shell=True, cwd=CONTEXT["workdir"],
+        r = subprocess.run("set -o pipefail; " + command, shell=True,
+                           cwd=CONTEXT["workdir"],
                            capture_output=True, text=True, timeout=900)
     except subprocess.TimeoutExpired:
         return "TIMEOUT after 900s"
