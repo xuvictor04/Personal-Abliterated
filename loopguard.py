@@ -2,7 +2,12 @@
 Repetition detection keys on (tool name, full arguments) - ANY tool."""
 import json
 
-CONTRACT = """You prefer understanding over re-running. When a command fails,
+CONTRACT = """Two kinds of memory exist: (1) the repository (Status.md,
+decision docs, code) describes the PROJECT; (2) this conversation's own
+history and memory.md describe what WE recently did together. For questions
+about recent work, summarize from the conversation above or read memory.md -
+do not search the repo for them. For questions about the project, search the
+repo. You prefer understanding over re-running. When a command fails,
 it's usually telling you exactly which two parts of the code disagree - reading
 the relevant lines of source is faster than re-executing. A good habit:
 before each tool call, one line: PLAN: <what this action changes or reveals>.
@@ -38,7 +43,7 @@ def _last_tool_result(msgs):
 def guard(messages):
     interventions = []
     if messages and messages[0].get("role") == "system" \
-            and "loopguard" not in messages[0].get("content", ""):
+            and "Two kinds of memory" not in messages[0].get("content", ""):
         messages[0]["content"] = (messages[0].get("content") or "") + "\n" + CONTRACT
         interventions.append("contract-merged")
     calls = _last_k_calls(messages, k=3)

@@ -6,8 +6,4 @@
 - TARGET REPO: /root/code/myrepo (branch pull-expert); model code in scale/. My own agent code is at /root/harness — rarely relevant when auditing or editing the target repo.
 
 
-## session compaction
-stubbed summary of the middle
 
-## session compaction
-stub summary
