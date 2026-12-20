@@ -133,11 +133,29 @@ class Agent:
                 print("  [interrupt delivered]", flush=True)
             if getattr(self, "pending_interrupts", None):
                 self.pending_interrupts[:] = []
+            # capture the model's own analysis text (content without calls)
+            _own = None
+            for _m in reversed(messages[:-1]):
+                if _m.get("role") == "assistant" and _m.get("content") \
+                        and not _m.get("tool_calls"):
+                    _own = _m["content"].strip()
+                    break
             self._append_assistant(messages, msg)
             for tc in msg.tool_calls:
                 args = json.loads(tc.function.arguments or "{}")
                 print("  -> %s(%s)" % (tc.function.name, str(args)[:120]))
                 result = execute(tc.function.name, args)
+                # if this result is a loop, bind the model to its own words
+                if "This is a loop" in result and _own:
+                    _quote = _own[:400]
+                    result = result.replace(
+                        "This is a loop: repeating it returns nothing new.",
+                        "This is a loop: repeating it returns nothing new.\n"
+                        "YOUR OWN analysis, stated moments ago:\n"
+                        "\"" + _quote + "\"\n"
+                        "You wrote this plan but have not acted on it. "
+                        "Execute your stated plan now, or state a different "
+                        "one - do not repeat the call.")
                 messages.append({"role": "tool", "tool_call_id": tc.id,
                                  "content": result})
                 _transcript(messages[-1])
