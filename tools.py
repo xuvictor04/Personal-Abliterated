@@ -63,10 +63,6 @@ def run(command):
     _t0 = _dt.datetime.now()
     if DESTRUCTIVE.search(command):
         return f"BLOCKED (looks destructive): {command}"
-    _lg = _loopguard_check(command)
-    if _lg is not None:
-        print("  [loopguard] declining identical failed command", flush=True)
-        return _lg
     try:
         r = subprocess.run(command, shell=True, cwd=CONTEXT["workdir"],
                            capture_output=True, text=True, timeout=900)
@@ -186,10 +182,8 @@ _run_last = {"command": None, "failed": False}
 
 def _loopguard_check(command):
     if _run_last["command"] == command and _run_last["failed"]:
-        return ("[loopguard] This exact command just failed the same way. "
-                "Re-running it unchanged will reproduce the same error. "
-                "Instead: state why it failed, and read or edit the "
-                "relevant file before executing again.")
+        return ("[note: this exact command just failed identically - same "
+                "result expected if re-run unchanged]")
     return None
 
 def _loopguard_record(command, exit_line):
