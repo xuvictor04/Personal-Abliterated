@@ -151,8 +151,17 @@ def harness_read(path):
 
 @tool("Run the harness's own test suite. MUST be called after harness_write.")
 def harness_test():
-    return shell_result(f"{CONTEXT['py']} -m pytest tests/ -x -q",
-                        CONTEXT["harness_dir"], timeout=600)
+    out = shell_result(f"{CONTEXT['py']} -m pytest tests/ -x -q",
+                       CONTEXT["harness_dir"], timeout=600)
+    if not out.startswith("exit=0"):
+        try:      # failures enter memory: the system is told, not just the human
+            from pathlib import Path as _P
+            flat = out[:500].replace("\n", " | ")
+            with open(_P(CONTEXT["harness_dir"]) / "memory.md", "a") as f:
+                f.write("\n- [harness tests FAILED] " + flat + "\n")
+        except Exception:
+            pass
+    return out
 
 @tool("Persist a durable lesson to harness memory (injected into future "
       "system prompts). Use sparingly.")

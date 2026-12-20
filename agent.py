@@ -54,7 +54,25 @@ class Agent:
         return total // 3
 
     def _trim(self, messages):
-        if self._tokens(messages) <= self.budget:
+        # collapse duplicates NEWEST-FIRST: the freshest result survives;
+        # older copies become stubs so tool_call -> result pairing holds
+        import hashlib
+        seen, stubbed = set(), 0
+        n = len(messages)
+        for i in range(n - 1, -1, -1):
+            m = messages[i]
+            if m.get("role") == "tool" and isinstance(m.get("content"), str):
+                h = hashlib.sha256(
+                    m["content"].split("[result seen")[0].encode()).hexdigest()
+                if h in seen and i < n - 4:
+                    messages[i] = dict(m, content=(
+                        "[duplicate of a later identical result, elided - "
+                        "the full text of this result is in context]"))
+                    stubbed += 1
+                seen.add(h)
+        if stubbed:
+            print("  [stubbed %d duplicate results]" % stubbed)
+        if self._tokens(messages) <= self.budget and len(messages) <= 400:
             return messages
         head, tail_n = messages[:2], 60
         tail_start = len(messages) - tail_n
@@ -115,12 +133,18 @@ class Agent:
                          + ", ".join(uniq)
                          + ". An edit to one of these is the action your "
                            "analysis implies.")
+        if any(w in own.lower() for w in ("fix", "edit", "change", "should be")):
+            tail = ("You stated this fix but have not made the edit it "
+                    "describes." + file_note)
+        else:
+            tail = ("Your planned action produced no new information. "
+                    "Choose a DIFFERENT action: another read returns the "
+                    "same thing - vary the query, edit a file, or answer.")
         return result.replace(
             "This is a loop: repeating it returns nothing new.",
             "This is a loop: repeating it returns nothing new.\n"
             "YOUR OWN analysis, stated moments ago:\n\"" + own[:400]
-            + "\"\nYou stated this fix but have not made the edit it "
-              "describes." + file_note)
+            + "\"\n" + tail)
 
     # ---------- layer 2: the loop ----------
 
@@ -160,7 +184,15 @@ class Agent:
             messages, _iv = guard(messages)
             self._deliver_interrupts(messages)
 
-            msg = self.llm.chat(messages, TOOLS)
+            import json as _j
+            _keys = []
+            for m in reversed(messages[-8:]):
+                for tc in (m.get("tool_calls") or []):
+                    fn = tc.get("function") or {}
+                    _keys.append((fn.get("name"),
+                                  fn.get("arguments") or ""))
+            temp = 0.9 if (len(_keys) >= 3 and len(set(_keys[:3])) == 1) else None
+            msg = self.llm.chat(messages, TOOLS, temperature=temp)
             if not msg.tool_calls:
                 entry = {"role": "assistant", "content": msg.content or ""}
                 self._append(messages, entry)

@@ -99,6 +99,17 @@ def main():
             agent._working = False
         if reply:
             print(reply)
+        # continue-pause: a short analysis reply to 'continue' is a pause,
+        # not a finish - follow through with one act-on-it prompt
+        if user.strip().lower() in ("continue", "go on", "continue what you were doing") \
+                and reply and len(str(reply)) < 2000:
+            messages.append({"role": "user", "content":
+                "[continue] That was your analysis. Now act on it: run the "
+                "next tool call that your analysis implies."})
+            record(messages[-1])
+            reply2 = agent.run_conversation(messages)
+            if reply2:
+                print(reply2)
         save_session()
 
 

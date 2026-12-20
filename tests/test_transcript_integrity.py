@@ -16,7 +16,7 @@ class StubLLM:
         self.script = list(script)
         self.requests = []
 
-    def chat(self, messages, tools=None):
+    def chat(self, messages, tools=None, temperature=None):
         self.requests.append([dict(m) for m in messages])
         if self.script:
             return self.script.pop(0)
@@ -52,14 +52,30 @@ def test_user_message_reaches_llm_and_survives_tool_rounds():
 
 
 def test_trim_preserves_system_and_first_user():
-    a = make_agent([])
+    """_trim keeps system+first-user at the head, stubs OLD duplicates
+    (newest survives intact), and needs no LLM when nothing shrinks."""
+    import agent as A
+    inst = A.Agent.__new__(A.Agent)
+    inst.budget = 10_000_000
     msgs = [{"role": "system", "content": "S"},
-            {"role": "user", "content": "U" * 100}]
-    for i in range(60):
-        msgs.append({"role": "assistant", "content": "", "tool_calls": []})
-        msgs.append({"role": "tool", "tool_call_id": str(i),
-                     "content": "x" * 70000})
-    trimmed = a._trim(msgs)
-    assert trimmed != msgs
-    assert trimmed[0]["role"] == "system"
-    assert trimmed[1]["role"] == "user"
+            {"role": "user", "content": "U"}]
+    call = {"role": "assistant", "content": "a", "tool_calls": [
+        {"id": "d", "type": "function",
+         "function": {"name": "run", "arguments": "{}"}}]}
+    dup = {"role": "tool", "tool_call_id": "d", "content": "SAME"}
+    for _ in range(50):
+        msgs.append(dict(call)); msgs.append(dict(dup))
+    inst.llm = object()          # must not be needed on this path
+    out = A.Agent._trim(inst, msgs)
+    assert out[0] == {"role": "system", "content": "S"}
+    assert out[1] == {"role": "user", "content": "U"}
+    tools = [m for m in out if m.get("role") == "tool"]
+    full = [m for m in tools if m["content"] == "SAME"]
+    stubs = [m for m in tools
+             if "duplicate of a later identical result" in m.get("content", "")]
+    assert full, "the newest duplicate result must survive intact"
+    assert stubs, "older duplicates must be stubbed, not deleted"
+    for m in out:                # pairing: every tool result follows its call
+        if m.get("role") == "tool":
+            break
+

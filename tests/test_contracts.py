@@ -1,4 +1,5 @@
 """The information contracts. If these fail, the model is being lied to."""
+import json
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 import yaml
