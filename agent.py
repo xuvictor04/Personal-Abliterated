@@ -124,7 +124,28 @@ class Agent:
         self.pending.clear()
 
     def _loop(self, messages):
+        _edited_files = {}   # path -> True until something executes it
         for _ in range(self.max_steps):
+            # self-verification fact: edits that nothing has run since
+            for tc_args in [json.loads(tc.function.arguments or "{}")
+                            for m in messages[-3:]
+                            for tc in (m.get("tool_calls") or [])
+                            if tc.get("function", {}).get("name") == "edit_file"]:
+                _edited_files[tc_args.get("path", "?")] = True
+            for m in messages[-3:]:
+                if m.get("role") == "tool":
+                    c = m.get("content") or ""
+                    for p in list(_edited_files):
+                        if ("exit=0" in c or "exit=1" in c) and p.split("/")[-1].replace(".py", "") in c:
+                            _edited_files.pop(p)   # something ran code touching it
+            if _edited_files and messages and messages[-1].get("role") == "tool":
+                p = list(_edited_files)[-1]
+                messages.append({"role": "user", "content":
+                    "[unverified fix] " + p + " was edited but nothing has "
+                    "executed it since. An edit is not a fix until something "
+                    "runs it. Verify with a test before further edits."})
+                record(messages[-1])
+                _edited_files.clear()
             messages, _iv = guard(messages)
             self._deliver_interrupts(messages)
 

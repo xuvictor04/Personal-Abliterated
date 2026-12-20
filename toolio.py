@@ -20,46 +20,23 @@ def clip(text, limit=MAX_TOOL_OUTPUT):
             + text[-half:])
 
 def _diagnose(stderr):
-    """Extract the actionable fact from a Python traceback and attach
-    the next step. Facts, not commands - the model reads its results."""
-    import re
-    lines = stderr.strip().splitlines()
-    notes = []
-    for i, l in enumerate(lines):
-        if l.startswith("TypeError:") and "unexpected keyword" in l:
-            m = re.search(r"(\w+)\.__init__\(\)", l)
-            kw = re.search(r"argument '(\w+)'", l)
-            if m:
-                notes.append(
-                    f"[diagnosis: {m.group(1)} does not accept that parameter. "
-                    f"Next step: grep -n 'class {m.group(1)}' and read its "
-                    f"__init__ signature; align the caller with the signature "
-                    f"or add the parameter.]")
-        elif l.startswith("AttributeError:"):
-            m = re.search(r"object has no attribute '(\w+)'", l)
-            if m:
-                notes.append(
-                    f"[diagnosis: something lacks .{m.group(1)}. Next step: "
-                    f"grep -n 'def {m.group(1)}' or '.{m.group(1)}' in the file "
-                    f"from the traceback's last frame; either the attribute is "
-                    f"set in the wrong class or never initialized.]")
-        elif l.startswith("ImportError:") or l.startswith("ModuleNotFoundError:"):
-            notes.append(
-                "[diagnosis: import failure. Next step: check the module path "
-                "exists and the name is exact - do NOT re-run the import "
-                "before fixing something.]")
-        elif "subscript" in l and "size" in l:
-            notes.append(
-                "[diagnosis: einsum/tensor shape mismatch. Next step: print "
-                "the shapes of each operand at the failing line before "
-                "changing code.]")
-        elif l.startswith("AssertionError:") or l.startswith("AssertionError"):
-            notes.append(
-                "[diagnosis: assertion failed. Next step: re-read the exact "
-                "assertion text and the values it compares before editing.]")
-    if notes:
-        return "\n" + "".join(sorted(set(notes)))
-    return ""
+    """Restate the error's own anchors - file, line, symbol - as the
+    highlighted fact. No interpretation, no next steps: the model reads
+    the error's words; the model decides what they mean."""
+    import re as _re
+    if not stderr or not stderr.strip():
+        return ""
+    lines = [l for l in stderr.strip().splitlines() if l.strip()]
+    if not lines:
+        return ""
+    # the error line and the last frame - the two most actionable anchors
+    err_line = next((l for l in reversed(lines)
+                     if _re.match(r"^\w+Error", l)), lines[-1])
+    frame = next((l for l in reversed(lines)
+                  if _re.search(r'File "[^"]+", line \d+', l)), "")
+    m = _re.search(r'File "([^"]+)", line (\d+)', frame)
+    loc = f" at {m.group(1)}:{m.group(2)}" if m else ""
+    return (f"\n[the error{loc}: {err_line.strip()[:300]}]")
 
 def shell_result(command, cwd, timeout=900):
     """Run a shell command. ALWAYS returns the honest, annotated result."""
