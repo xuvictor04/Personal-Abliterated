@@ -115,23 +115,16 @@ class Agent:
                     for tc in msg.tool_calls]
             # loop guard: any single call repeated 4+ times this turn
             repeat = any(last_calls.count(s) >= 3 for s in sigs)
-            if repeat:
-                self._append_assistant(messages, msg)
-                for tc in msg.tool_calls:
-                    messages.append({
-                        "role": "tool", "tool_call_id": tc.id,
-                        "content": ("You already ran this exact call twice"
-                                    " with the same result. Do something"
-                                    " DIFFERENT: change strategy, read"
-                                    " another file, or answer the question.")})
-                last_calls.append(sigs)
-                continue
             self._append_assistant(messages, msg)
             for tc in msg.tool_calls:
                 args = json.loads(tc.function.arguments or "{}")
                 print("  -> %s(%s)" % (tc.function.name, str(args)[:120]))
+                result = execute(tc.function.name, args)
+                if repeat:
+                    result = "[note: this exact call has run several times " \
+                             "already this turn] " + result
                 messages.append({"role": "tool", "tool_call_id": tc.id,
-                                 "content": execute(tc.function.name, args)})
+                                 "content": result})
             last_calls.append(sigs)
             messages[:] = self._trim(messages)
         # loopguard: also compact on message count, preserving memory.md

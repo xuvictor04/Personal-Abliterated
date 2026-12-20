@@ -116,6 +116,8 @@ def harness_read(path):
       "after any harness_write and fix failures before finishing.",
       {}, [])
 def harness_test():
+    import datetime as _dt
+    _t0 = _dt.datetime.now()
     try:
         r = subprocess.run(
             f"{CONTEXT['py']} -m pytest tests/ -x -q", shell=True,
