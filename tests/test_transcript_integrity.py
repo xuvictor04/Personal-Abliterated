@@ -52,8 +52,8 @@ def test_user_message_reaches_llm_and_survives_tool_rounds():
 
 
 def test_trim_preserves_system_and_first_user():
-    """_trim keeps system+first-user at the head, stubs OLD duplicates
-    (newest survives intact), and needs no LLM when nothing shrinks."""
+    """_trim keeps system+first-user at the head and NEVER modifies tool
+    results - no stubs, no crops; only full compaction may drop middle."""
     import agent as A
     inst = A.Agent.__new__(A.Agent)
     inst.budget = 10_000_000
@@ -65,17 +65,11 @@ def test_trim_preserves_system_and_first_user():
     dup = {"role": "tool", "tool_call_id": "d", "content": "SAME"}
     for _ in range(50):
         msgs.append(dict(call)); msgs.append(dict(dup))
-    inst.llm = object()          # must not be needed on this path
+    inst.llm = object()
     out = A.Agent._trim(inst, msgs)
     assert out[0] == {"role": "system", "content": "S"}
     assert out[1] == {"role": "user", "content": "U"}
     tools = [m for m in out if m.get("role") == "tool"]
-    full = [m for m in tools if m["content"] == "SAME"]
-    stubs = [m for m in tools
-             if "duplicate of a later identical result" in m.get("content", "")]
-    assert full, "the newest duplicate result must survive intact"
-    assert stubs, "older duplicates must be stubbed, not deleted"
-    for m in out:                # pairing: every tool result follows its call
-        if m.get("role") == "tool":
-            break
+    assert all(m["content"] == "SAME" for m in tools), \
+        "tool results must pass through _trim unmodified"
 

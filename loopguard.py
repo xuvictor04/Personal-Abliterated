@@ -1,6 +1,9 @@
 """Anti-loop guards v2. Call guard(messages) before every LLM request.
 Repetition detection keys on (tool name, full arguments) - ANY tool."""
 import json
+from loopdefs import (
+    REPEMPT_THRESHOLD, CHECKPOINT_EVERY, get_loop_detection_key, is_repetition
+)
 
 CONTRACT = """Two kinds of memory exist: (1) the repository (Status.md,
 decision docs, code) describes the PROJECT; (2) this conversation's own
@@ -14,22 +17,21 @@ before each tool call, one line: PLAN: <what this action changes or reveals>.
 Note that the shell will decline to run a command identical to a previous
 failed one - so vary the command, or inspect/edit files instead."""
 
-CHECKPOINT_EVERY = 40
 NUDGE_TEMPLATE = (
     "NOTICE: you have made the identical tool call {n} times "
     "({call}). Repeating it will return the same result. Instead: state "
     "what you learned from it and what DIFFERENT action comes next."
 )
 
-def _call_key(tc):
-    fn = tc.get("function", {}) if isinstance(tc, dict) else {}
-    return (fn.get("name", ""), fn.get("arguments", ""))
+def _call_key_repr(key):
+    name, args = key
+    return (name or "?") + "(" + (args or "")[:80] + ")"
 
 def _last_k_calls(msgs, k=3):
     calls = []
     for m in reversed(msgs):
         for tc in reversed(m.get("tool_calls") or []):
-            calls.append(_call_key(tc))
+            calls.append(get_loop_detection_key(tc))
             if len(calls) >= k:
                 return calls
     return calls
@@ -46,11 +48,15 @@ def guard(messages):
             and "Two kinds of memory" not in messages[0].get("content", ""):
         messages[0]["content"] = (messages[0].get("content") or "") + "\n" + CONTRACT
         interventions.append("contract-merged")
-    calls = _last_k_calls(messages, k=3)
-    if len(calls) == 3 and len(set(calls)) == 1:
+    
+    # Use principled repetition detection
+    calls = _last_k_calls(messages, k=REPEMPT_THRESHOLD)
+    if is_repetition(calls, k=REPEMPT_THRESHOLD):
         messages.append({"role": "user", "content": NUDGE_TEMPLATE.format(
-            n=3, call=_call_key_repr(calls[0]))})
+            n=REPEMPT_THRESHOLD, call=_call_key_repr(calls[0]))})
         interventions.append("repetition-nudge")
+    
+    # Use principled checkpoint insertion
     if not interventions and messages \
             and len(messages) % CHECKPOINT_EVERY == 0:
         messages.append({"role": "user", "content":
@@ -58,7 +64,3 @@ def guard(messages):
             "(c) current blocker. Then continue."})
         interventions.append("checkpoint")
     return messages, interventions
-
-def _call_key_repr(key):
-    name, args = key
-    return (name or "?") + "(" + (args or "")[:80] + ")"

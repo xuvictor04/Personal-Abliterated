@@ -12,6 +12,7 @@ import json, sys, time, hashlib, re
 from llm import LLM
 from tools import TOOLS, execute, CONTEXT
 from loopguard import guard
+import loopdefs
 
 NL = chr(10)
 DEFAULT_TOKEN_BUDGET = 900000
@@ -54,25 +55,8 @@ class Agent:
         return total // 3
 
     def _trim(self, messages):
-        # collapse duplicates NEWEST-FIRST: the freshest result survives;
-        # older copies become stubs so tool_call -> result pairing holds
-        import hashlib
-        seen, stubbed = set(), 0
-        n = len(messages)
-        for i in range(n - 1, -1, -1):
-            m = messages[i]
-            if m.get("role") == "tool" and isinstance(m.get("content"), str):
-                h = hashlib.sha256(
-                    m["content"].split("[result seen")[0].encode()).hexdigest()
-                if h in seen and i < n - 4:
-                    messages[i] = dict(m, content=(
-                        "[duplicate of a later identical result, elided - "
-                        "the full text of this result is in context]"))
-                    stubbed += 1
-                seen.add(h)
-        if stubbed:
-            print("  [stubbed %d duplicate results]" % stubbed)
-        if self._tokens(messages) <= self.budget and len(messages) <= 400:
+        import hashlib   # for milestone dedupe below
+        if self._tokens(messages) <= self.budget and len(messages) <= loopdefs.MAX_MESSAGES:
             return messages
         head, tail_n = messages[:2], 60
         tail_start = len(messages) - tail_n

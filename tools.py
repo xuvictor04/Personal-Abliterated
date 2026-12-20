@@ -2,26 +2,33 @@ import json, re, glob, inspect
 from logio import log_action
 from pathlib import Path
 from toolio import shell_result, deliver, clip
+from loopdefs import is_duplicate_result
 
 TOOLS, IMPL, CONTEXT = [], {}, {}
 
-import hashlib as _hl
+# Session state for loop detection
 _result_hash = {}   # key -> list of result hashes this session
+_read_state = {}    # (path, region) -> times read this session
 
 def _loop_note(key, result):
     """GENERAL: any tool result that revisits an earlier state is a loop.
     Works for files, greps, imports, commands - anything with a result."""
-    h = _hl.sha256(result.encode()).hexdigest()[:10]
-    hist = _result_hash.setdefault(key, [])
-    if h in hist:
-        n = hist.count(h) + 1
-        hist.append(h)
-        return (f"\n[result seen {n}x now - identical to earlier. This is "
-                f"a loop: repeating it returns nothing new. The state has "
-                f"not changed since you last saw this exact result.]")
-    hist.append(h)
+    # Use principled duplicate detection
+    for existing_key, existing_results in _result_hash.items():
+        if existing_key == key and existing_results:
+            # Check if the new result is a duplicate of the last result
+            last_result = existing_results[-1]
+            if is_duplicate_result(last_result, result):
+                n = len(existing_results)
+                existing_results.append(result)
+                return (f"\n[result seen {n+1}x now - identical to earlier. "
+                        f"This is a loop: repeating it returns nothing new. "
+                        f"The state has not changed since you last saw "
+                        f"this exact result.]")
+    
+    # Store this result for future comparison
+    _result_hash.setdefault(key, []).append(result)
     return ""
-_read_state = {}   # (path, region) -> times read this session
 
 def _read_note(path, region="whole"):
     key = (path, region)
@@ -181,6 +188,45 @@ def add_skill(name, content):
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(content)
     return f"skill saved: skills/{name}.md"
+
+@tool("Restart the agent session: archive current session and rebuild context from system + task + memory.md.")
+def restart():
+    """Restart the agent session: archive current session and rebuild context from system + task + memory.md."""
+    import os
+    import shutil
+    from pathlib import Path
+    
+    harness_dir = Path(CONTEXT["harness_dir"])
+    session_file = harness_dir / "session.json"
+    
+    if session_file.exists():
+        # Archive the current session
+        archive_dir = harness_dir / "archive"
+        archive_dir.mkdir(exist_ok=True)
+        timestamp = time.strftime("%Y%m%d_%H%M%S")
+        archive_name = f"session_{timestamp}.json"
+        archive_path = archive_dir / archive_name
+        shutil.copy2(session_file, archive_path)
+        
+        # Clear the current session
+        session_file.write_text("[]")
+    
+    # Rebuild context from system + task + memory.md
+    system_file = harness_dir / "system.md"
+    task_file = harness_dir / "task.md"
+    memory_file = harness_dir / "memory.md"
+    
+    context_parts = []
+    if system_file.exists():
+        context_parts.append(f"SYSTEM:\n{system_file.read_text()}")
+    if task_file.exists():
+        context_parts.append(f"TASK:\n{task_file.read_text()}")
+    if memory_file.exists():
+        context_parts.append(f"MEMORY:\n{memory_file.read_text()}")
+    
+    return (f"Session restarted. Archived current session to {archive_path if session_file.exists() else 'N/A'}. "
+            f"Context rebuilt from system + task + memory.md. "
+            f"Total context lines: {len('\\n'.join(context_parts).splitlines())}")
 
 def skills_index():
     d = _harness_resolve("skills")

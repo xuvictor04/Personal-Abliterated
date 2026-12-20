@@ -7,6 +7,7 @@ Contracts (pinned by tests/test_contracts.py):
   - nothing else transforms the content
 """
 import subprocess
+from loopdefs import is_empty_success, is_empty_failure
 
 MAX_TOOL_OUTPUT = 900_000
 
@@ -44,15 +45,17 @@ def shell_result(command, cwd, timeout=900):
                       executable="/bin/bash", cwd=cwd,
                       capture_output=True, text=True, timeout=timeout)
     out = f"exit={r.returncode}\n{r.stdout}\n{r.stderr}"
-    if r.returncode != 0 and not r.stdout.strip() and not r.stderr.strip() \
-            and any(w in command for w in ("grep", "find", "ls ", "ls\n")):
+    
+    # Use principled empty-failure annotation
+    if is_empty_failure(out):
         out += ("\n[command failed with NO output. For a search this means "
                 "NOT FOUND: the pattern/method does not exist in that file "
                 "or path - the premise of the search may be wrong. Vary it: "
                 "search the whole repo, a different pattern, or read the file.]")
-    if r.returncode == 0 and not r.stdout.strip():
+    if is_empty_success(out):
         out += ("[no output - command succeeded but printed nothing. "
                 "If this was a search, there were no matches.]")
+    
     out += _diagnose(r.stderr)
     return clip(out)
 
