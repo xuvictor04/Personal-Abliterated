@@ -7,3 +7,5 @@
 
 
 
+
+- [goal] B=priority: continual learning, mechanisms DESIGNED NOT IMPLEMENTED (no code matches; see B-continual-learning/ docs). A=multimodality (loader fixed, commit 3aae116ec). Stage 3 done, no GPU runs yet.
