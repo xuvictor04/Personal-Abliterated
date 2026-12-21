@@ -63,8 +63,14 @@ class Agent:
         while tail_start > len(head) and messages[tail_start].get("role") == "tool":
             tail_start -= 1
         middle = messages[2:tail_start]
-        milestones = [m for m in middle
-                      if m.get("role") == "assistant" and m.get("content")]
+        _seen, _miles = set(), []
+        for m in middle:
+            if m.get("role") == "assistant" and m.get("content"):
+                h = hashlib.sha256(m["content"].encode()).hexdigest()[:10]
+                if h not in _seen:
+                    _seen.add(h)
+                    _miles.append(m)
+        milestones = _miles[-40:]   # dedupe + cap: repeated analyses count once
         try:
             summary = self.llm.chat([
                 {"role": "system", "content":
